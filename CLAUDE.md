@@ -34,19 +34,22 @@ learner's **mastery** of that topic (0–1), picks the next **difficulty** (EASY
 
 Phase: **prototype complete**. All spec phases (1–7) are done. Last verified run on 2026-12-08:
 
-- **Backend:** `mvn verify` passed 102 unit tests and 29 integration tests (after adding accounts).
-- **Frontend:** type-check, lint, 16 Vitest tests and the build all passed. The sign-in / registration pages
-  have **not** been checked in a browser yet, and the Compose stack was not rebuilt after adding accounts.
-- **Docker Compose:** all services healthy, and data persisted across `down` / `up`.
+- **Backend:** `mvn verify` passed 116 unit tests and 39 integration tests (after sign-in throttling, the demo
+  account and the audit fixes).
+- **Frontend:** type-check, lint, 16 Vitest tests and the build all passed.
+- **Docker Compose:** rebuilt and healthy (V4 applied to the existing volume). Checked with Playwright at 1440 and
+  390 px: sign-in (incl. the 429 lockout message), dashboard, Quiz Factory, player, results, all three analytics
+  tabs; no horizontal overflow at 390 px. A clean copy of the publishable files (no `node_modules`, `target`,
+  `.env`) built and ran on an empty database: register → quiz → results worked.
 
 | Status | Item |
 | --- | --- |
 | Implemented | All 5 UI sections; registration / sign-in / sign-out (backend + UI); all REST endpoints in §7; demo provider; scoring; adaptation engine; parameter management; reset with epochs; OpenAPI/Swagger; Docker Compose; unit + Testcontainers integration tests |
-| Implemented, **not run live** | `AnthropicQuizGenerationProvider`. It compiles against the SDK but has never called the real API, and its Anthropic-specific request and exception mapping have no automated tests |
-| Not implemented | Password reset / change, account deletion, sign-in rate limiting; quiz time limits; generation rate limiting; attempt expiry; admin UI for topics; committed frontend E2E suite; backend code formatter |
+| Implemented, **not run live** | `AnthropicQuizGenerationProvider`. It compiles against the SDK; only the rejected-credentials path (401 → 503) has reached the real API, and its Anthropic-specific request and exception mapping have no automated tests |
+| Not implemented | Password reset / change, account deletion; quiz time limits; generation rate limiting; attempt expiry; admin UI for topics; committed frontend E2E suite; backend code formatter |
 | Open task for the user | Export the original conversation into `ai-history/` (instructions in `ai-history/README.md`). The folder is not a git repository yet |
 
-No known functional bugs. The documentation inaccuracies found during the audit are listed in §16.
+No known functional bugs. Known limitations are listed in §16.
 
 ## 3. Technology stack (versions resolved in the repository)
 
@@ -81,7 +84,8 @@ quizforge/
 │       │                 web/PageResponse
 │       ├── profile/      model, repository, service, controller, dto, web/CurrentProfile(+ArgumentResolver, ProfileWebConfig)
 │       ├── auth/         AuthProperties · controller/AuthController · dto/AuthDtos · model/AuthSession · repository
-│       │                 service/ (AuthService, SessionService, SessionTokens) · web/ (SecurityConfig,
+│       │                 service/ (AuthService, SessionService, SessionTokens,
+│       │                 LoginThrottle, DemoAccountInitializer) · web/ (SecurityConfig,
 │       │                 BearerTokenAuthenticationFilter, ProblemAuthenticationEntryPoint, BearerTokens)
 │       ├── topic/        read-only catalogue: model, repository, service, controller, dto (TopicRef, TopicResponse)
 │       ├── generation/   QuizGenerationProvider, QuizGenerationService, GeneratedQuizValidator, GenerationModels,
@@ -144,7 +148,7 @@ Boundary rules as they really are:
 - **JPA associations cross modules.** `QuizAttempt` references `Quiz`, `AttemptAnswer` references
   `QuizQuestion`/`QuizOption`, and `Quiz` references `Topic`.
 - **`DashboardService` reads `QuizAttemptRepository` directly** (aggregate projections). It is a deliberate
-  read-model shortcut. `docs/architecture.md` overstates the "never repositories" rule.
+  read-model shortcut. `docs/architecture.md` documents it as the one exception.
 
 **Request lifecycle:**
 1. `BearerTokenAuthenticationFilter` reads `Authorization: Bearer <token>`, looks up the session by the
@@ -163,7 +167,7 @@ Boundary rules as they really are:
 | --- | --- |
 | `QuizService.generate` | **Not transactional.** The AI call happens first; `quizRepository.save` then persists the whole quiz graph in its own short transaction |
 | `AttemptService.start` | `@Transactional`. Locks the quiz row (`QuizService.lockOwnedQuiz`, PESSIMISTIC_WRITE) → 409 `QUIZ_ALREADY_COMPLETED` if the quiz has a completed attempt → returns the existing IN_PROGRESS attempt or creates one. **One attempt per quiz**: results reveal the answer key, so a retake would inflate mastery |
-| `AttemptService.submit` | `@Transactional`. Locks the attempt row (`findByIdAndProfileIdForUpdate`, PESSIMISTIC_WRITE) → rejects with 409 if already completed → scores → `AdaptationService.applyCompletedAttempt` (`Propagation.MANDATORY`) locks the settings row, upserts `topic_mastery` and appends the event → completes the attempt |
+| `AttemptService.submit` | `@Transactional`. Locks the attempt row (`findByIdAndProfileIdForUpdate`, PESSIMISTIC_WRITE) → rejects with 409 if already completed → locks the quiz row and rejects with 409 `QUIZ_ALREADY_COMPLETED` if another attempt of it is completed (leftovers from before the one-attempt rule) → scores → `AdaptationService.applyCompletedAttempt` (`Propagation.MANDATORY`) locks the settings row, upserts `topic_mastery` and appends the event → completes the attempt |
 | `AdaptationSettingsService.updateParameters` / `restoreDefaults`, `AdaptationResetService.reset` | `@Transactional`. Each locks the settings row first via `lockSettings` (`MANDATORY`) |
 | Reads | `@Transactional(readOnly = true)`; `open-in-view: false` |
 
@@ -218,7 +222,7 @@ Indexes: `ix_quizzes_profile_created`, `ix_quizzes_topic`, `ix_attempts_profile_
 
 A topic with no `topic_mastery` row is at the current `initial_mastery` and its band's difficulty.
 
-**Migration convention:** `V<n>__<snake_case_description>.sql`, next is `V4__…` (V3 added accounts and sessions). Never edit an applied
+**Migration convention:** `V<n>__<snake_case_description>.sql`, next is `V5__…` (V3 added accounts and sessions, V4 the difficulty-credit columns on events). Never edit an applied
 migration: Flyway checksums would fail on existing databases.
 
 ## 7. REST API (all implemented; no planned endpoints exist)
@@ -228,17 +232,17 @@ Base `/api`. All endpoints except the three `/auth` ones need a bearer token (§
 
 | Method & path | Controller → service | Request / response | Notes |
 | --- | --- | --- | --- |
-| POST `/auth/register` | AuthController → AuthService | `RegisterRequest` (username 3–30 `[A-Za-z0-9._-]`, password 8–72 chars and ≤ 72 UTF-8 bytes, displayName ≤ 80) → 201 `AuthResponse(token, expiresAt, profile)` | one transaction: profile + default adaptation settings + session; 409 `USERNAME_TAKEN` (case-insensitive), 422 `INVALID_PASSWORD` |
-| POST `/auth/login` | AuthController → AuthService | `LoginRequest` → `AuthResponse` | 401 `INVALID_CREDENTIALS` for unknown user and wrong password alike (dummy BCrypt check equalizes timing); each login is a new session |
+| POST `/auth/register` | AuthController → AuthService | `RegisterRequest` (username 3–30 `[A-Za-z0-9._-]`, password 8–72 chars and ≤ 72 UTF-8 bytes, displayName ≤ 80) → 201 `AuthResponse(token, expiresAt, profile)` | one transaction: profile + default adaptation settings + session; 409 `USERNAME_TAKEN` (case-insensitive; `demo` is always reserved for the demo account), 422 `INVALID_PASSWORD` |
+| POST `/auth/login` | AuthController → AuthService | `LoginRequest` → `AuthResponse` | 401 `INVALID_CREDENTIALS` for unknown user and wrong password alike (dummy BCrypt check equalizes timing); each login is a new session; 429 `TOO_MANY_SIGN_IN_ATTEMPTS` after 5 consecutive failures for a username, for 15 min (`LoginThrottle`, in memory; attempts are counted before the password check so parallel guesses cannot exceed the limit) |
 | POST `/auth/logout` | AuthController → SessionService | bearer token → 204 | public and idempotent; revokes only that token |
-| GET `/dashboard` | DashboardController | → `DashboardResponse` | statistics, 5 recent attempts, topic mastery, weak areas (mastery < `initialMastery`, max 3) + `weakAreaThreshold`, recommendation, 4 popular topics |
+| GET `/dashboard` | DashboardController | → `DashboardResponse` | statistics, 5 recent attempts, topic mastery, weak areas (mastery < `initialMastery`, max 3) + `weakAreaThreshold`, `bandThresholds` (current easy / hard thresholds for the bar ticks), recommendation, 4 popular topics |
 | GET, PUT `/profile` | ProfileController | `UpdateProfileRequest` (displayName ≤ 80, preferredQuestionCount 3–8, timerEnabled) → `ProfileResponse` | |
 | GET `/topics`, `/topics/{id}` | TopicController | → `TopicResponse` | ordered by popularity |
 | GET `/quizzes/generator` | QuizController | → `GeneratorInfoResponse` | active provider and limits |
 | POST `/quizzes/generate` | QuizController → QuizService | `GenerateQuizRequest` (topicId, difficulty, questionCount 3–8, sourceContext ≤ 2000) → 201 `QuizResponse` | the response **never** contains correctness or explanations |
 | GET `/quizzes/{id}` | QuizController | → `QuizResponse` | owner only, otherwise 404 |
 | POST `/attempts` | AttemptController → AttemptService | `StartAttemptRequest(quizId)` → 201 `AttemptDetailResponse` | |
-| POST `/attempts/{id}/submit` | AttemptController | `SubmitAttemptRequest(answers[] ≤ 50 of {questionId, optionId})` → `AttemptDetailResponse` with `result` + `adaptation` | 422 `EMPTY_SUBMISSION` / `INVALID_SUBMISSION`; 409 `ATTEMPT_ALREADY_SUBMITTED` |
+| POST `/attempts/{id}/submit` | AttemptController | `SubmitAttemptRequest(answers[] ≤ 50 of {questionId, optionId})` → `AttemptDetailResponse` with `result` + `adaptation` | 422 `EMPTY_SUBMISSION` / `INVALID_SUBMISSION`; 409 `ATTEMPT_ALREADY_SUBMITTED` / `QUIZ_ALREADY_COMPLETED` |
 | GET `/attempts/{id}` | AttemptController | → `AttemptDetailResponse` | review data only once completed |
 | GET `/attempts?status&page&size` | AttemptController | → `PageResponse<AttemptSummary>` | size 1–100, newest first |
 | GET `/adaptation` | AdaptationController | → `AdaptationOverviewResponse` (parameters, defaults, initialDifficulty, epoch, lastResetAt, updatedAt) | |
@@ -367,6 +371,9 @@ newMastery   = previousMasteryWeight·oldMastery + latestAttemptWeight·attemptS
 - latestAttemptWeight is in [0.05, 0.95]; accuracyWeight in [0.50, 1].
 - Both thresholds are in [0.05, 0.95], and hard − easy ≥ 0.10.
 - The margin is in [0, 0.10], and 2·margin < hard − easy.
+- easy + margin < 0.65 (EASY credit) and hard + margin < 0.90 (MEDIUM credit). A learner follows the recommended
+  difficulty and a level's quizzes never lift mastery past its credit, so otherwise they could never leave EASY
+  (or reach HARD) however well they answered.
 - initialMastery is in [0.10, 0.90].
 - The DB CHECKs are a looser backstop.
 
@@ -527,6 +534,7 @@ Templates: root `.env.example` (Compose) and `frontend/.env.example`. Real `.env
 | `QUIZFORGE_GENERATION_PROVIDER` | `demo` | backend (`demo` \| `anthropic`) |
 | `ANTHROPIC_API_KEY` | empty | backend, only for `anthropic` |
 | `QUIZFORGE_SESSION_TTL` | `7d` | backend (`quizforge.auth.session-ttl`) |
+| `QUIZFORGE_DEMO_PASSWORD` | empty (disabled) | backend: 8–72 chars creates / resets a `demo` account at startup, taking over the credential-less V2 profile. Local demos only |
 | `QUIZFORGE_ANTHROPIC_MODEL` / `QUIZFORGE_ANTHROPIC_TIMEOUT` | `claude-opus-5-5` / `90s` | backend |
 | `QUIZFORGE_DB_PORT` / `QUIZFORGE_API_PORT` / `QUIZFORGE_WEB_PORT` | 5434 / 8082 / 8081 | Compose host ports |
 | `VITE_API_PROXY_TARGET` | `http://localhost:8080` | Vite dev server |
@@ -554,15 +562,15 @@ correct option is position 0.
 
 | Area | Tests (count) |
 | --- | --- |
-| Engine | `AdaptationAlgorithmTest` (12), `DifficultySelectionTest` (10, some parameterized), `DocumentedExampleTest` (1 parameterized, 5 rows: the docs example) |
-| Adaptation services | `AdaptationServiceTest` (5), `AdaptationResetTest` (3), `AdaptationSettingsValidationTest` (7) |
+| Engine | `AdaptationAlgorithmTest` (22 incl. parameterized), `DifficultySelectionTest` (15), `DocumentedExampleTest` (6: the docs example) |
+| Adaptation services | `AdaptationServiceTest` (6), `AdaptationResetTest` (3), `AdaptationSettingsValidationTest` (8, incl. reachable bands) |
 | Scoring | `QuizScoringServiceTest` (9): all / zero correct, streaks, unanswered, empty, foreign question or option, duplicates |
-| Generation | `QuizGenerationValidationTest` (14), `QuizGenerationServiceTest` (5, scripted provider: retry bound, no retry on outage), `DemoQuizGenerationProviderTest` (4) |
-| Auth | `SessionServiceTest` (4), `BearerTokensTest` (11 parameterized cases) |
-| Integration | `AuthFlowIT` (7: register, case-insensitive uniqueness, validation, uniform bad-credential response, logout revocation, cross-account 404, public health/docs), `QuizCompletionFlowIT` (7, incl. concurrent duplicate submit → one 200 + one 409), `AdaptationPersistenceIT` (5), `ApiValidationIT` (7, incl. 401 without / with a bogus token), `FailureHandlingIT` (3: AI outage 503 without leaks, malformed output 502, mid-submit failure rolls everything back via `@MockitoSpyBean AdaptationAlgorithm`) |
+| Generation | `QuizGenerationValidationTest` (18), `QuizGenerationServiceTest` (5, scripted provider: retry bound, no retry on outage), `DemoQuizGenerationProviderTest` (4) |
+| Auth | `SessionServiceTest` (4), `LoginThrottleTest` (5), `BearerTokensTest` (11 parameterized cases) |
+| Integration | `AuthFlowIT` (10: register, case-insensitive uniqueness, reserved `demo`, validation, uniform bad-credential response, lockout, parallel-guess burst, logout revocation, cross-account 404, public health/docs), `DemoAccountIT` (1), `QuizCompletionFlowIT` (11, incl. concurrent duplicate submit → one 200 + one 409, leftover second attempt → 409), `AdaptationPersistenceIT` (7, incl. dashboard band thresholds), `ApiValidationIT` (7, incl. 401 without / with a bogus token), `FailureHandlingIT` (3: AI outage 503 without leaks, malformed output 502, mid-submit failure rolls everything back via `@MockitoSpyBean AdaptationAlgorithm`) |
 | Frontend | `lib/__tests__/adaptationRules.spec.ts` (7), `format.spec.ts` (3), `authRules.spec.ts` (4), `redirect.spec.ts` (2) |
 
-Maven reports 102 unit and 29 integration tests, because parameterized cases count individually.
+Maven reports 116 unit and 39 integration tests, because parameterized cases count individually.
 
 `IntegrationTest.createProfile()` registers a real account through `/api/auth/register` and remembers its
 token; `as(profileId, request)` sends it. `withToken(token, request)` is there for raw-token cases.
@@ -597,25 +605,26 @@ Rationale marked *(inferred)* is reconstructed from the code and comments, not f
 
 ## 16. Known issues and limitations
 
-- **Accounts are basic.** There is no password change or reset, no account deletion and no sign-in rate
-  limiting or lockout (BCrypt slows guessing, but nothing stops it).
-- **The V2 "Demo learner" (profile 1) has no credentials.** Its data is kept, but nobody can sign in as it.
-- **Anthropic provider never exercised live.** Startup behaviour with `provider=anthropic` and no credentials
-  is unverified.
+- **Accounts are basic.** There is no password change or reset and no account deletion. Sign-in lockout is per
+  username and in memory: a restart forgets it, several instances would need a shared store, and anyone can lock
+  a known username out for 15 minutes.
+- **The V2 "Demo learner" (profile 1) has no credentials** until `QUIZFORGE_DEMO_PASSWORD` is set; the demo
+  account then takes it over.
+- **Settings saved before the reachable-band rule** are not revalidated. They stay in force until changed; the
+  Algorithm view lists the violations.
+- **An easier quiz can lower mastery.** Each level's credit is also its ceiling, so a perfect EASY quiz moves a
+  topic above 0.65 down towards 0.65 (by design of the credit; see §9).
+- **Anthropic provider: success path never exercised live.** Checked on 2026-12-08 without a key: the app starts
+  with a WARN log, the real API answers 401, and the UI shows 503 `GENERATION_MISCONFIGURED` ("check the AI
+  configuration or use demo mode"). A real generation with a key has never run.
 - **No generation rate limiting.** Add it before exposing the AI provider publicly.
 - **Demo bank** has 8 questions per topic and difficulty, so repeats are common.
 - **Quiz lifecycle gaps:** the timer shows elapsed time only, with no limit. In-progress attempts never expire.
   Old quizzes are never cleaned up.
 - **No backend formatter** and no frontend E2E tests.
-- **Documentation inaccuracies** found in this audit (the code is right):
-  - `README.md` §13 says the partial index allows "exactly one" `is_correct`. The DB guarantees *at most*
-    one; the validator ensures exactly one.
-  - `docs/architecture.md` says the DB CHECKs enforce one correct option per question; it is a partial unique
-    index. It also says modules never use other modules' repositories; `DashboardService` does.
-  - `README.md` §18 and `docs/adaptation-algorithm.md` say the dashboard "uses the current epoch". Mastery is
-    current, but attempt statistics include all epochs.
-  - The `V2__seed_reference_data.sql` comment mentions a `ProfileContext` class that does not exist (it is
-    `CurrentProfileArgumentResolver`). Do **not** edit the applied migration to fix it.
+- **Documentation:** the inaccuracies found in the 2026-12-08 audit are fixed. One remains on purpose: the
+  `V2__seed_reference_data.sql` comment mentions a `ProfileContext` class that does not exist (it is
+  `CurrentProfileArgumentResolver`). Do **not** edit the applied migration to fix it.
 
 ## 17. Extending the system
 

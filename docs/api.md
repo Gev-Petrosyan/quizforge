@@ -13,8 +13,8 @@ Resources of another profile are reported as `404`, so their existence is not re
 
 | Method | Path | Request → response | Errors |
 | --- | --- | --- | --- |
-| POST | `/auth/register` | `{username, password, displayName}` → 201 `AuthResponse` | 400 `VALIDATION_FAILED`; 409 `USERNAME_TAKEN`; 422 `INVALID_PASSWORD` (over 72 UTF-8 bytes) |
-| POST | `/auth/login` | `{username, password}` → 200 `AuthResponse` | 401 `INVALID_CREDENTIALS` (same for unknown user and wrong password) |
+| POST | `/auth/register` | `{username, password, displayName}` → 201 `AuthResponse` | 400 `VALIDATION_FAILED`; 409 `USERNAME_TAKEN` (`demo` is always reserved); 422 `INVALID_PASSWORD` (over 72 UTF-8 bytes) |
+| POST | `/auth/login` | `{username, password}` → 200 `AuthResponse` | 401 `INVALID_CREDENTIALS` (same for unknown user and wrong password); 429 `TOO_MANY_SIGN_IN_ATTEMPTS` after 5 consecutive failures for the username, for 15 minutes |
 | POST | `/auth/logout` | bearer token → 204 | none: idempotent, also 204 without a valid token |
 
 - `AuthResponse`: `token` (43 characters), `expiresAt`, `profile` (`ProfileResponse`).
@@ -106,7 +106,7 @@ parameters, createdAt`. Fields marked `?` are set only for attempt events.
 ## Dashboard
 
 `GET /dashboard` returns `{ statistics, recentAttempts (5), topicMastery, weakAreas (≤ 3, mastery < weakAreaThreshold), weakAreaThreshold (the current `initialMastery`, 0.50 by default),
-recommendation, popularTopics (4) }`, where `statistics = { completedQuizzes, averageAccuracy, overallMastery,
+bandThresholds { easyUpperThreshold, hardLowerThreshold } (the learner's current bands), recommendation, popularTopics (4) }`, where `statistics = { completedQuizzes, averageAccuracy, overallMastery,
 topicsPracticed, totalTopics, totalStudySeconds }`.
 
 The recommendation picks, in order:
@@ -134,6 +134,9 @@ RFC 9457 problem details:
 | 400 | `BAD_REQUEST` | Malformed JSON, unknown enum value, wrong parameter type |
 | 404 | `PROFILE_NOT_FOUND`, `TOPIC_NOT_FOUND`, `QUIZ_NOT_FOUND`, `ATTEMPT_NOT_FOUND` | Missing, or owned by another profile |
 | 409 | `ATTEMPT_ALREADY_SUBMITTED` | Second submission of an attempt |
+| 409 | `QUIZ_ALREADY_COMPLETED` | Starting or submitting an attempt of a quiz that already has a completed attempt |
+| 409 | `USERNAME_TAKEN` | Registration with a taken or reserved username |
+| 429 | `TOO_MANY_SIGN_IN_ATTEMPTS` | Sign-in locked for this username after repeated failures |
 | 409 | `CONCURRENT_MODIFICATION`, `DATA_CONFLICT` | Lock or integrity conflict; retry |
 | 422 | `EMPTY_SUBMISSION`, `INVALID_SUBMISSION` | No answers; answers that do not belong to the quiz, or duplicates |
 | 422 | `INVALID_ADAPTATION_SETTINGS` | Parameter rules violated |

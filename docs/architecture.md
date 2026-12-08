@@ -15,8 +15,9 @@ always talks to a single origin and the backend needs no CORS configuration.
 ## Backend modules
 
 One Spring Boot application, organised by business capability. Each module owns its entities and
-repositories. Other modules use its **services**, never its repositories, and controllers return **DTO
-records**, never entities.
+repositories. Other modules write through its **services**, never its repositories, and controllers return
+**DTO records**, never entities. One deliberate read-only exception: `DashboardService` queries
+`QuizAttemptRepository` directly for aggregate statistics, a read-model shortcut.
 
 | Module | Owns | Depends on |
 | --- | --- | --- |
@@ -69,7 +70,7 @@ Any exception rolls everything back. The attempt stays `IN_PROGRESS` and can be 
 | Double click / two tabs submit the same attempt | Attempt row lock + status check; unique `adaptation_events.attempt_id`; UI disables the button |
 | Submission racing a parameter change or reset | All adaptation writes lock the profile's settings row first, in the same order, so there is no deadlock |
 | Lost updates on settings | `@Version` optimistic locking as a second guard → `409 CONCURRENT_MODIFICATION` |
-| Invalid data reaching the database | Bean Validation → service rules → database CHECK constraints (weight sums, ranges, one correct option per question, completion fields) |
+| Invalid data reaching the database | Bean Validation → service rules → database constraints (CHECKs for weight sums, ranges and completion fields; a partial unique index for at most one correct option per question) |
 | Entity / schema drift | Flyway is the only schema source; Hibernate runs with `ddl-auto: validate` |
 | Changing history | Quizzes are immutable; attempts and events are never updated after completion, only appended |
 

@@ -98,6 +98,16 @@ The backend waits for a healthy database and the frontend for a healthy backend.
 `postgres-data` volume and survives `docker compose down`; `docker compose down -v` wipes it. Ports are
 configurable through `QUIZFORGE_WEB_PORT`, `QUIZFORGE_API_PORT` and `QUIZFORGE_DB_PORT` (see `.env.example`).
 
+**First steps:** open http://localhost:8081 and choose *Create an account* (any username, a password of at least
+8 characters). To skip registration, start with a ready-made account instead:
+
+```bash
+QUIZFORGE_DEMO_PASSWORD=choose-a-password docker compose up -d --build   # then sign in as "demo"
+```
+
+Then follow the dashboard's recommendation: generate a quiz, answer it, and open the results to see how mastery
+and difficulty adapted. *Learning Analytics → Algorithm* shows and tunes the parameters.
+
 ## 8. Database migrations
 
 Flyway owns the schema; Hibernate only validates it (`ddl-auto: validate`), so the application refuses to
@@ -105,13 +115,15 @@ start if entities and schema drift apart.
 
 - `V1__create_schema.sql`: tables, foreign keys, CHECK constraints, unique and partial indexes.
 - `V2__seed_reference_data.sql`: the demo profile, its default adaptation settings and six topics.
+- `V3__add_accounts_and_sessions.sql`: usernames, password hashes and sign-in sessions.
+- `V4__add_difficulty_credit.sql`: quiz difficulty, performance and difficulty credit on adaptation events.
 
 Migrations run automatically on every backend start. To add a change, create
-`backend/src/main/resources/db/migration/V3__<description>.sql`; never edit an applied migration.
+`backend/src/main/resources/db/migration/V5__<description>.sql`; never edit an applied migration.
 
 ## 9. Demo mode
 
-Demo mode is the default and needs no account, key or network access. Quizzes are drawn from a curated bank of
+Demo mode is the default and needs no API key or network access. Quizzes are drawn from a curated bank of
 **144 questions** (6 topics × 3 difficulties × 8) in `backend/src/main/resources/demo/question-bank.json`.
 Each request picks a random subset and shuffles the options. The bank passes through the same validator as AI
 output when the application starts, so a malformed entry fails fast. Source material is ignored in demo mode
@@ -160,6 +172,8 @@ timeouts and a typed error hierarchy.
 | `PORT` | `8080` | Backend HTTP port |
 | `QUIZFORGE_GENERATION_PROVIDER` | `demo` | `demo` or `anthropic` |
 | `ANTHROPIC_API_KEY` | – | Required for `anthropic` in Docker |
+| `QUIZFORGE_SESSION_TTL` | `7d` | How long a sign-in stays valid |
+| `QUIZFORGE_DEMO_PASSWORD` | – (disabled) | When set (8–72 chars), a `demo` account with this password is ready at startup. Local demos only |
 | `QUIZFORGE_ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model id |
 | `QUIZFORGE_ANTHROPIC_TIMEOUT` | `90s` | Per-request timeout |
 | `QUIZFORGE_DB_PORT` / `QUIZFORGE_API_PORT` / `QUIZFORGE_WEB_PORT` | `5434` / `8082` / `8081` | Docker host ports |
@@ -195,16 +209,17 @@ Errors are RFC 9457 problem details with a stable `code` (and `violations` for v
 
 | Table | Holds |
 | --- | --- |
-| `profiles` | Learner and preferences (question count 3–8, timer on/off) |
+| `profiles` | Learner, preferences (question count 3–8, timer on/off) and credentials: unique lower-case username, BCrypt password hash |
+| `auth_sessions` | One row per sign-in: SHA-256 hash of the bearer token (never the token itself), creation and expiry |
 | `topics` | Catalogue: slug, name, description, category, curated popularity |
 | `quizzes` | One generated quiz: profile, topic, difficulty, provider, question count |
 | `quiz_questions` | Text, explanation, optional source title / URL, position |
-| `quiz_options` | 4 per question; a partial unique index allows exactly one `is_correct` |
+| `quiz_options` | 4 per question; a partial unique index allows at most one `is_correct` (the generation validator guarantees exactly one) |
 | `quiz_attempts` | Status, timestamps, duration, correct count, accuracy, attempt score; a CHECK ties completion fields to status |
 | `attempt_answers` | Selected option per question (nullable = unanswered), correctness; unique per attempt + question |
 | `adaptation_settings` | One row per profile: the 8 parameters as `NUMERIC(5,4)`, epoch, last reset, optimistic version; CHECKs enforce weight sums and threshold order |
 | `topic_mastery` | One row per profile + topic: mastery `NUMERIC(7,6)`, current difficulty, attempt count, last attempt |
-| `adaptation_events` | Append-only log: type, epoch, before / after values, decision, reason and a snapshot of all 8 parameters |
+| `adaptation_events` | Append-only log: type, epoch, before / after values, decision, reason, quiz difficulty, performance and difficulty credit, and a snapshot of all 8 parameters |
 
 Quizzes are immutable once generated (regenerating creates a new quiz), so a past attempt always shows exactly
 the questions that were answered.
@@ -285,8 +300,10 @@ With the latest attempt weight raised to 0.40, a perfect HARD quiz from 0.50 giv
 4. Writes a `RESET` event explaining what happened.
 
 **Kept**: all quiz attempts and results, and the entire adaptation history; older events are labelled with
-their epoch. The dashboard and Progress views use the current epoch; History shows everything (or only the
-current epoch, via a filter).
+their epoch. Mastery, difficulty and recommendations start fresh (the mastery rows are gone), and the mastery
+history chart shows the current epoch only. Attempt statistics on the dashboard (completed quizzes, accuracy,
+study time) still count every epoch, because the attempts themselves are kept. History shows everything (or
+only the current epoch, via a filter).
 
 *Restore default parameters* is a separate, lighter action: it resets the parameters only and leaves mastery
 untouched.
@@ -320,13 +337,16 @@ npm run build
 ## 20. Known limitations
 
 - **Basic accounts only.** Learners register and sign in with a username and password (BCrypt; bearer tokens
-  backed by server-side sessions). There is no password reset, e-mail verification, account deletion or
-  sign-in rate limiting yet. The seeded demo profile from V2 has no credentials, so its data is kept but
-  nobody can sign in as it.
-- **The Claude provider has not been run against the live API.** It compiles against the official SDK, and
+  backed by server-side sessions). There is no password reset, e-mail verification or account deletion yet.
+  After 5 failed sign-ins a username is locked for 15 minutes; the count is kept in memory, so it resets on
+  restart and would need a shared store with several instances. The seeded demo profile from V2 has no
+  credentials unless `QUIZFORGE_DEMO_PASSWORD` is set, which turns it into the `demo` account.
+- **The Claude provider has not generated a quiz against the live API.** Without a key it starts with a
+  warning and the real API's 401 is shown as a clear configuration error; a successful call has not been made
+  because no API key was used while building the project. It compiles against the official SDK, and
   the provider-independent parts (validation, bounded retry, outage and malformed-output handling) are tested
   through the provider abstraction. The Anthropic-specific request building and exception mapping have no
-  automated tests, and no API key was used while building the project. Demo mode is fully tested.
+  automated tests. Demo mode is fully tested.
 - The demo bank has 8 questions per topic and difficulty, so repeated quizzes reuse questions.
 - The timer shows elapsed time; there is no time limit.
 - Changing parameters does not recalculate existing mastery (deliberately; see section 15).

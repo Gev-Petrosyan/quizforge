@@ -133,6 +133,10 @@ MEDIUM (`perfectEasyQuizzesAloneNeverReachHard` in `AdaptationAlgorithmTest`).
 - **Thresholds in [0.05, 0.95] with a MEDIUM band of at least 0.10**, so every level stays reachable.
 - **Hysteresis margin in [0, 0.10] and less than half the band width**, otherwise MEDIUM could become
   impossible to leave.
+- **EASY threshold + margin below 0.65, HARD threshold + margin below 0.90.** A level's quizzes never lift
+  mastery past its difficulty credit, and the learner is recommended the level they are on. With, say, an EASY
+  threshold of 0.74 and a margin of 0.10, leaving EASY would need 0.84 while EASY quizzes stop at 0.65: the
+  learner would stay on EASY however well they answered.
 - **Initial mastery in [0.10, 0.90]**.
 
 New values apply from the next attempt on. Existing mastery is **not** recalculated: it was computed
@@ -144,8 +148,9 @@ logged as a `SETTINGS_UPDATED` event that lists each changed value (for example 
 
 Reset clears all `topic_mastery` rows, restores the default parameters, increments the **epoch** and logs a
 `RESET` event, all in one transaction. Attempts and earlier events are kept and stay labelled with their
-epoch. Views that describe the learner's *current* state (dashboard, recommendations, mastery history chart)
-use the current epoch; History can show everything.
+epoch. Views that describe the learner's *current* state (topic mastery, recommendations, mastery history
+chart) use the current epoch. Attempt statistics on the dashboard (completed quizzes, accuracy, study time)
+span all epochs, because attempts are kept. History can show everything.
 
 An epoch counter was chosen over deleting or flagging old events: history stays append-only and auditable,
 and "since the last reset" is a simple indexed filter.
