@@ -22,6 +22,11 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
     @Query("select a from QuizAttempt a where a.id = :id and a.profileId = :profileId")
     Optional<QuizAttempt> findByIdAndProfileIdForUpdate(long id, long profileId);
 
+    boolean existsByQuiz_IdAndStatus(long quizId, AttemptStatus status);
+
+    @EntityGraph(attributePaths = {"quiz", "quiz.topic"})
+    Optional<QuizAttempt> findFirstByQuiz_IdAndStatusOrderByIdAsc(long quizId, AttemptStatus status);
+
     @EntityGraph(attributePaths = {"quiz", "quiz.topic"})
     @Query(value = """
             select a from QuizAttempt a

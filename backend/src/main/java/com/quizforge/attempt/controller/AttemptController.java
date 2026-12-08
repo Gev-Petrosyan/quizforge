@@ -38,7 +38,10 @@ public class AttemptController {
     }
 
     @PostMapping
-    @Operation(summary = "Start an attempt on a quiz")
+    @Operation(summary = "Start (or resume) the attempt on a quiz", description = """
+            A quiz has one attempt: an IN_PROGRESS attempt is returned again, and a completed quiz gives \
+            409 QUIZ_ALREADY_COMPLETED, since its results reveal the answers. Generate a new quiz to practise \
+            again.""")
     public ResponseEntity<AttemptDetailResponse> start(CurrentProfile profile,
             @Valid @RequestBody StartAttemptRequest request) {
         AttemptDetailResponse attempt = attemptService.start(profile.id(), request.quizId());

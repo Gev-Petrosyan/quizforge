@@ -162,6 +162,7 @@ Boundary rules as they really are:
 | Operation | Boundary |
 | --- | --- |
 | `QuizService.generate` | **Not transactional.** The AI call happens first; `quizRepository.save` then persists the whole quiz graph in its own short transaction |
+| `AttemptService.start` | `@Transactional`. Locks the quiz row (`QuizService.lockOwnedQuiz`, PESSIMISTIC_WRITE) → 409 `QUIZ_ALREADY_COMPLETED` if the quiz has a completed attempt → returns the existing IN_PROGRESS attempt or creates one. **One attempt per quiz**: results reveal the answer key, so a retake would inflate mastery |
 | `AttemptService.submit` | `@Transactional`. Locks the attempt row (`findByIdAndProfileIdForUpdate`, PESSIMISTIC_WRITE) → rejects with 409 if already completed → scores → `AdaptationService.applyCompletedAttempt` (`Propagation.MANDATORY`) locks the settings row, upserts `topic_mastery` and appends the event → completes the attempt |
 | `AdaptationSettingsService.updateParameters` / `restoreDefaults`, `AdaptationResetService.reset` | `@Transactional`. Each locks the settings row first via `lockSettings` (`MANDATORY`) |
 | Reads | `@Transactional(readOnly = true)`; `open-in-view: false` |
@@ -586,7 +587,7 @@ Rationale marked *(inferred)* is reconstructed from the code and comments, not f
 | Parameter snapshot embedded in every event | Past decisions stay explainable after the settings change | 8 extra columns per event |
 | Settings row as the per-profile lock | One lock order for submit / settings / reset, so no deadlocks *(inferred)* | Adaptation writes for one profile are serialized |
 | AI call outside transactions | A slow model must not hold DB connections | Quiz persistence is a separate short transaction |
-| Immutable quizzes (regenerate = new quiz) | Past attempts show exactly what was answered | Old quizzes accumulate; there is no cleanup |
+| Immutable quizzes, one attempt each (regenerate = new quiz) | Past attempts show exactly what was answered; a retake after seeing the answer key would inflate mastery | Old quizzes accumulate; there is no cleanup. Databases from before the rule may hold several attempts per quiz (no UNIQUE index, history is kept) |
 | Official Anthropic SDK with structured outputs | Typed parsing, retries, timeouts, typed errors instead of hand-rolled HTTP | Pulls in Jackson 2 next to Jackson 3 |
 | `java.util.Random` bean | `RandomGenerator.getDefault()` crashed on the alpine JRE (missing `jdk.random`) | Must stay injectable for deterministic tests |
 | Opaque bearer tokens backed by `auth_sessions` rows (not JWT) | Sign-out and expiry are enforced server-side; only SHA-256 hashes are stored; no signing keys to manage | One indexed lookup per request; expired rows are pruned on the profile's next sign-in |

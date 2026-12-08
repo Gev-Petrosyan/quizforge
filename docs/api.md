@@ -59,7 +59,7 @@ Resources of another profile are reported as `404`, so their existence is not re
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/attempts` | `{ "quizId": 12 }` → `201` with an `IN_PROGRESS` attempt detail |
+| POST | `/attempts` | `{ "quizId": 12 }` → `201` with an `IN_PROGRESS` attempt detail. One attempt per quiz: an in-progress attempt is returned again; a completed quiz gives `409 QUIZ_ALREADY_COMPLETED` (its results reveal the answers) |
 | POST | `/attempts/{id}/submit` | `{ "answers": [ { "questionId": 40, "optionId": 161 } ] }` (questions may be skipped) |
 | GET | `/attempts/{id}` | Attempt detail |
 | GET | `/attempts?status=COMPLETED&page=0&size=20` | `PageResponse<AttemptSummary>`, newest first; `status` optional |

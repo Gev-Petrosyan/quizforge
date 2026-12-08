@@ -2,6 +2,7 @@ package com.quizforge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -85,6 +86,35 @@ class QuizCompletionFlowIT extends IntegrationTest {
         assertThat(result.at("/result/incorrectCount").asInt()).isEqualTo(4);
         assertThat(result.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.375");
         assertThat(result.at("/adaptation/decision").asString()).isEqualTo("HELD_BY_MARGIN");
+    }
+
+    @Test
+    void aQuizHasOneAttemptThatCanBeResumedButNotRetaken() throws Exception {
+        long profile = createProfile();
+        long quizId = generateQuiz(profile, JAVA_CORE, "EASY", 3).get("id").asLong();
+
+        long attemptId = startAttempt(profile, quizId);
+        assertThat(startAttempt(profile, quizId)).as("a second start resumes the same attempt").isEqualTo(attemptId);
+
+        submit(profile, attemptId, answerKey(quizId, false)).andExpect(status().isOk());
+        // The results revealed the answer key; scoring a retake would inflate mastery.
+        mockMvc.perform(as(profile, post("/api/attempts")).content("{\"quizId\": " + quizId + "}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("QUIZ_ALREADY_COMPLETED"));
+        assertThat(eventRepository.countByProfileId(profile)).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentStartsOfOneQuizCreateASingleAttempt() throws Exception {
+        long profile = createProfile();
+        long quizId = generateQuiz(profile, JAVA_CORE, "EASY", 3).get("id").asLong();
+        Callable<Long> start = () -> startAttempt(profile, quizId);
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Long> first = pool.submit(start);
+            Future<Long> second = pool.submit(start);
+            assertThat(first.get()).isEqualTo(second.get());
+        }
     }
 
     @Test

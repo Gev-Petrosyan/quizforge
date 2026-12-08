@@ -43,11 +43,23 @@ public class AttemptService {
         this.clock = clock;
     }
 
-    /** Starts a new attempt. A quiz can be attempted any number of times; each attempt is scored on its own. */
+    /**
+     * Starts the quiz's only attempt, or resumes it if it is already in progress (a reload or a second tab).
+     *
+     * <p>A quiz can be completed once. Its results reveal the answer key, so a second attempt would score answers
+     * the learner has already seen and inflate mastery; practising again means generating a new quiz. The quiz
+     * row is locked first, so two simultaneous starts cannot both create an attempt.
+     */
     @Transactional
     public AttemptDetailResponse start(long profileId, long quizId) {
-        Quiz quiz = quizService.loadOwnedQuiz(profileId, quizId);
-        QuizAttempt attempt = attemptRepository.save(QuizAttempt.start(profileId, quiz, clock.instant()));
+        Quiz quiz = quizService.lockOwnedQuiz(profileId, quizId);
+        if (attemptRepository.existsByQuiz_IdAndStatus(quizId, AttemptStatus.COMPLETED)) {
+            throw new ConflictException("QUIZ_ALREADY_COMPLETED",
+                    "This quiz has already been completed. Generate a new quiz to practise again.");
+        }
+        QuizAttempt attempt = attemptRepository
+                .findFirstByQuiz_IdAndStatusOrderByIdAsc(quizId, AttemptStatus.IN_PROGRESS)
+                .orElseGet(() -> attemptRepository.save(QuizAttempt.start(profileId, quiz, clock.instant())));
         return AttemptMapper.toDetail(attempt, null);
     }
 

@@ -15,6 +15,7 @@ import com.quizforge.topic.model.Topic;
 import com.quizforge.topic.service.TopicService;
 import java.time.Clock;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -56,6 +57,13 @@ public class QuizService {
     @Transactional(readOnly = true)
     public Quiz loadOwnedQuiz(long profileId, long quizId) {
         return quizRepository.findByIdAndProfileId(quizId, profileId)
+                .orElseThrow(() -> new ResourceNotFoundException("quiz", quizId));
+    }
+
+    /** Like {@link #loadOwnedQuiz}, but holds a row lock until the caller's transaction ends. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Quiz lockOwnedQuiz(long profileId, long quizId) {
+        return quizRepository.findByIdAndProfileIdForUpdate(quizId, profileId)
                 .orElseThrow(() -> new ResourceNotFoundException("quiz", quizId));
     }
 
