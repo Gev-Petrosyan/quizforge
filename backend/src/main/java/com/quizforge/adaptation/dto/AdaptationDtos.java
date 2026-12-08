@@ -57,14 +57,26 @@ public final class AdaptationDtos {
             Difficulty band, int attemptsCount, Instant lastAttemptAt, boolean practiced) {
     }
 
+    /**
+     * @param performanceScore null (as are quizDifficulty and difficultyCredit) for attempts recorded before the
+     *                         difficulty credit existed; their attemptScore is the uncredited performance
+     */
     public record AdaptationEventView(long id, AdaptationEventType type, int epoch, TopicRef topic, Long attemptId,
             BigDecimal previousMastery, BigDecimal newMastery, BigDecimal accuracy, BigDecimal streakScore,
+            BigDecimal performanceScore, Difficulty quizDifficulty, BigDecimal difficultyCredit,
             BigDecimal attemptScore, Difficulty previousDifficulty, Difficulty newDifficulty,
             DifficultyDecision decision, String reason, ParametersDto parameters, Instant createdAt) {
     }
 
-    /** What one completed attempt changed. Returned with the attempt result. */
-    public record AdaptationChange(BigDecimal accuracy, BigDecimal streakScore, BigDecimal attemptScore,
+    /**
+     * What one completed attempt changed. Returned with the attempt result.
+     *
+     * @param performanceScore null (as are quizDifficulty and difficultyCredit) for attempts recorded before the
+     *                         difficulty credit existed
+     * @param attemptScore     performanceScore × difficultyCredit: the value that entered the mastery update
+     */
+    public record AdaptationChange(BigDecimal accuracy, BigDecimal streakScore, BigDecimal performanceScore,
+            Difficulty quizDifficulty, BigDecimal difficultyCredit, BigDecimal attemptScore,
             BigDecimal previousMastery, BigDecimal newMastery, Difficulty previousDifficulty,
             Difficulty newDifficulty, DifficultyDecision decision, String reason, ParametersDto parameters) {
     }

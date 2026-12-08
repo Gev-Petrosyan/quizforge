@@ -225,6 +225,7 @@ onBeforeUnmount(() => clearInterval(elapsedTimer))
           <p class="mb-1 text-[15px] font-semibold text-ink">2. Difficulty</p>
           <p class="mb-3 text-[13px] text-ink-muted">
             Recommended: <span class="text-ink">{{ DIFFICULTY_LABEL[recommended] }}</span>, from your mastery of this topic.
+            Easier quizzes count for less mastery, so harder levels have to be earned.
           </p>
           <SegmentedControl v-model="difficulty" label="Difficulty" :options="difficultyOptions" />
         </div>

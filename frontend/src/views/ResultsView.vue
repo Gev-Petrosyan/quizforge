@@ -215,6 +215,13 @@ const headline = computed(() => {
           <dl class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 font-mono text-[13px] sm:grid-cols-3">
             <div><dt class="font-sans text-ink-subtle">Accuracy</dt><dd class="text-ink">{{ decimal(change.accuracy) }}</dd></div>
             <div><dt class="font-sans text-ink-subtle">Streak score</dt><dd class="text-ink">{{ decimal(change.streakScore) }}</dd></div>
+            <template v-if="change.performanceScore !== null && change.quizDifficulty && change.difficultyCredit !== null">
+              <div><dt class="font-sans text-ink-subtle">Performance</dt><dd class="text-ink">{{ decimal(change.performanceScore) }}</dd></div>
+              <div>
+                <dt class="font-sans text-ink-subtle">{{ DIFFICULTY_LABEL[change.quizDifficulty] }} quiz credit</dt>
+                <dd class="text-ink">× {{ decimal(change.difficultyCredit) }}</dd>
+              </div>
+            </template>
             <div><dt class="font-sans text-ink-subtle">Attempt score</dt><dd class="text-ink">{{ decimal(change.attemptScore) }}</dd></div>
             <div><dt class="font-sans text-ink-subtle">Weights (prev / latest)</dt><dd class="text-ink">{{ decimal(change.parameters.previousMasteryWeight) }} / {{ decimal(change.parameters.latestAttemptWeight) }}</dd></div>
             <div><dt class="font-sans text-ink-subtle">Weights (acc / streak)</dt><dd class="text-ink">{{ decimal(change.parameters.accuracyWeight) }} / {{ decimal(change.parameters.streakWeight) }}</dd></div>

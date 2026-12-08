@@ -67,8 +67,8 @@ public class AttemptService {
         Instant now = clock.instant();
 
         AdaptationChange change = adaptationService.applyCompletedAttempt(new CompletedAttempt(profileId,
-                quiz.getTopic().getId(), attempt.getId(), scoring.correctCount(), scoring.totalQuestions(),
-                scoring.longestCorrectStreak()));
+                quiz.getTopic().getId(), attempt.getId(), quiz.getDifficulty(), scoring.correctCount(),
+                scoring.totalQuestions(), scoring.longestCorrectStreak()));
         attempt.complete(scoring, change.accuracy(), change.attemptScore(), now);
         return AttemptMapper.toDetail(attempt, change);
     }

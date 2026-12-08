@@ -36,9 +36,10 @@ class AdaptationPersistenceIT extends IntegrationTest {
     void masteryAccumulatesAcrossAttemptsAndDifficultyRisesAfterSustainedSuccess() throws Exception {
         long profile = createProfile();
 
-        completeQuiz(profile, JAVA_CORE, 5, 5);   // 0.625
-        completeQuiz(profile, JAVA_CORE, 5, 5);   // 0.71875
-        JsonNode third = completeQuiz(profile, JAVA_CORE, 5, 5);   // 0.7890625, HALF_EVEN -> 0.789062 -> HARD
+        // HARD quizzes carry full credit, so a perfect result scores 1.00
+        completeQuiz(profile, JAVA_CORE, "HARD", 5, 5);   // 0.625
+        completeQuiz(profile, JAVA_CORE, "HARD", 5, 5);   // 0.71875
+        JsonNode third = completeQuiz(profile, JAVA_CORE, "HARD", 5, 5);   // 0.7890625, HALF_EVEN -> 0.789062 -> HARD
 
         assertThat(third.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.789062");
         assertThat(third.at("/adaptation/newDifficulty").asString()).isEqualTo("HARD");
@@ -57,8 +58,9 @@ class AdaptationPersistenceIT extends IntegrationTest {
         mockMvc.perform(as(profile, put("/api/adaptation/settings")).content(RESPONSIVE_WEIGHTS))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.parameters.latestAttemptWeight").value(0.6));
-        JsonNode result = completeQuiz(profile, JAVA_CORE, 5, 5);
+        JsonNode result = completeQuiz(profile, JAVA_CORE, "HARD", 5, 5);
 
+        // 0.4 * 0.5 + 0.6 * 1.00 = 0.8
         assertThat(result.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.8");
         assertThat(result.at("/adaptation/parameters/latestAttemptWeight").decimalValue()).isEqualByComparingTo("0.6");
         assertThat(settingsRepository.findByProfileId(profile).orElseThrow().getParameters().latestAttemptWeight())
@@ -117,7 +119,8 @@ class AdaptationPersistenceIT extends IntegrationTest {
 
         JsonNode afterReset = completeQuiz(profile, JAVA_CORE, 4, 4);
         assertThat(afterReset.at("/adaptation/previousMastery").decimalValue()).isEqualByComparingTo("0.5");
-        assertThat(afterReset.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.625");
+        // 0.75 * 0.5 + 0.25 * (1.00 × MEDIUM credit 0.90) = 0.6
+        assertThat(afterReset.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.6");
     }
 
     @Test

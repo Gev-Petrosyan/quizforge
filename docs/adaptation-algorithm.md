@@ -14,19 +14,40 @@ For each completed attempt the scorer (`QuizScoringService`) produces:
 | `correct` | Questions answered correctly |
 | `total` | Questions in the quiz; unanswered questions count as incorrect |
 | `longestStreak` | Longest run of consecutive correct answers, in question order; an unanswered question breaks it |
+| `quizDifficulty` | The difficulty of the quiz that was taken (the learner may pick any level) |
 
 ## Step 1: attempt score (`AdaptationAlgorithm.evaluateAttempt`)
 
 ```
-accuracy      = correct / total
-streakScore   = longestStreak / total
-attemptScore  = accuracyWeight × accuracy + streakWeight × streakScore
+accuracy         = correct / total
+streakScore      = longestStreak / total
+performanceScore = accuracyWeight × accuracy + streakWeight × streakScore
+attemptScore     = performanceScore × difficultyCredit(quizDifficulty)
 ```
 
 Accuracy dominates (its weight is at least 0.50). The streak term rewards consistent knowledge over lucky
 guesses: 3 of 6 correct in a row scores higher than 3 of 6 scattered. Impossible inputs (total ≤ 0,
 correct > total, streak > correct, negatives) throw `IllegalArgumentException`; they can only come from a bug,
 because the scorer derives them from validated data.
+
+### Difficulty credit
+
+| Quiz difficulty | Credit | Highest mastery repeated perfect quizzes converge to |
+| --- | --- | --- |
+| EASY | 0.65 | 0.65: the MEDIUM band, below HARD (0.75 + margin 0.03) |
+| MEDIUM | 0.90 | 0.90: HARD is reachable |
+| HARD | 1.00 | 1.00 |
+
+The learner chooses the difficulty in the Quiz Factory; the adaptive one is only the default. Without the credit,
+a perfect EASY quiz raised mastery exactly as much as a perfect HARD one, so three perfect EASY quizzes moved a
+new topic to HARD without a single hard question answered. Because mastery is a moving average, repeating one
+score converges to that score, so each credit is the ceiling that level can demonstrate. HARD has to be earned on
+MEDIUM quizzes: about 0.87 performance (0.78 / 0.90) sustained.
+
+The credits are constants in `AdaptationAlgorithm`, not tunable parameters: they describe how much evidence a
+level provides, not a learner preference. Each event stores `quiz_difficulty`, `performance_score` and
+`difficulty_credit` (migration V4), so a decision stays explainable even if the constants change. Events from
+before V4 have these columns empty; their attempt score had no credit.
 
 ## Step 2: mastery update (`AdaptationAlgorithm.updateMastery`)
 
@@ -74,27 +95,33 @@ The first quiz on a topic starts from `initialMastery` (0.50) and the difficulty
 
 `AdaptationService` composes a sentence for every event from the same numbers the engine used, for example:
 
-> 4 of 5 correct (accuracy 0.80) with a longest streak of 3 (streak score 0.60) gives attempt score
-> 0.76 = 0.80 × 0.80 + 0.20 × 0.60. Mastery 0.50 → 0.565 = 0.75 × 0.50 + 0.25 × 0.76. Mastery 0.565 is
-> within the MEDIUM band [0.40, 0.75], so difficulty stays MEDIUM.
+> 4 of 5 correct (accuracy 0.80) with a longest streak of 3 (streak score 0.60) gives performance
+> 0.76 = 0.80 × 0.80 + 0.20 × 0.60. A MEDIUM quiz counts 0.90 of it, so the attempt score is 0.684.
+> Mastery 0.50 → 0.546 = 0.75 × 0.50 + 0.25 × 0.684. Mastery 0.546 is within the MEDIUM band [0.40, 0.75],
+> so difficulty stays MEDIUM.
 
 The Results page shows it right after submission, and History lists it for every past attempt.
 
 ## Worked example
 
-Default parameters, one topic, five quizzes of 5 questions. `DocumentedExampleTest` runs exactly these steps,
-so this table cannot drift from the code.
+Default parameters, one topic, six quizzes of 5 questions. The learner follows the recommendation, so each quiz
+is taken at the current difficulty. `DocumentedExampleTest` runs exactly these steps, so this table cannot drift
+from the code.
 
-| # | Result | Attempt score | Mastery | Band | Difficulty | Decision |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 4/5, streak 3 | 0.8×0.8 + 0.2×0.6 = **0.76** | 0.75×0.50 + 0.25×0.76 = **0.565** | MEDIUM | MEDIUM | `UNCHANGED` |
-| 2 | 5/5 | **1.00** | 0.75×0.565 + 0.25 = **0.67375** | MEDIUM | MEDIUM | `UNCHANGED` |
-| 3 | 5/5 | **1.00** | 0.75×0.67375 + 0.25 = 0.7553125 → **0.755312** | HARD | MEDIUM | `HELD_BY_MARGIN` (needs ≥ 0.78) |
-| 4 | 5/5 | **1.00** | 0.75×0.755312 + 0.25 = **0.816484** | HARD | **HARD** | `INCREASED` |
-| 5 | 1/5, streak 1 | 0.8×0.2 + 0.2×0.2 = **0.20** | 0.75×0.816484 + 0.25×0.20 = **0.662363** | MEDIUM | **MEDIUM** | `DECREASED` (≤ 0.72) |
+| # | Quiz | Result | Performance × credit = attempt score | Mastery | Band | Difficulty | Decision |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | MEDIUM | 4/5, streak 3 | (0.8×0.8 + 0.2×0.6) × 0.90 = 0.76 × 0.90 = **0.684** | 0.75×0.50 + 0.25×0.684 = **0.546** | MEDIUM | MEDIUM | `UNCHANGED` |
+| 2 | MEDIUM | 5/5 | 1.00 × 0.90 = **0.90** | 0.75×0.546 + 0.25×0.90 = **0.6345** | MEDIUM | MEDIUM | `UNCHANGED` |
+| 3 | MEDIUM | 5/5 | **0.90** | 0.75×0.6345 + 0.225 = **0.700875** | MEDIUM | MEDIUM | `UNCHANGED` |
+| 4 | MEDIUM | 5/5 | **0.90** | 0.75×0.700875 + 0.225 = 0.75065625 → **0.750656** | HARD | MEDIUM | `HELD_BY_MARGIN` (needs ≥ 0.78) |
+| 5 | MEDIUM | 5/5 | **0.90** | 0.75×0.750656 + 0.225 = **0.787992** | HARD | **HARD** | `INCREASED` |
+| 6 | HARD | 1/5, streak 1 | (0.8×0.2 + 0.2×0.2) × 1.00 = **0.20** | 0.75×0.787992 + 0.25×0.20 = **0.640994** | MEDIUM | **MEDIUM** | `DECREASED` (≤ 0.72) |
 
-Step 3 shows the margin at work: mastery is in the HARD band, but only 0.005 above the threshold, so the
-learner stays on MEDIUM until the evidence is clearer. Step 3 also shows HALF_EVEN rounding (…3125 → …312).
+Step 4 shows the margin at work: mastery is in the HARD band, but less than 0.001 above the threshold, so the
+learner stays on MEDIUM until the evidence is clearer. It also shows the six-decimal rounding (…65625 → …656).
+
+For comparison, the same learner taking only perfect EASY quizzes would converge towards 0.65 and stay on
+MEDIUM (`perfectEasyQuizzesAloneNeverReachHard` in `AdaptationAlgorithmTest`).
 
 ## Changing parameters
 

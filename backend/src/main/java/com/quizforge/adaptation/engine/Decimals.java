@@ -25,6 +25,10 @@ public final class Decimals {
         return weightA.multiply(valueA).add(weightB.multiply(valueB)).setScale(SCALE, ROUNDING);
     }
 
+    public static BigDecimal product(BigDecimal a, BigDecimal b) {
+        return a.multiply(b).setScale(SCALE, ROUNDING);
+    }
+
     public static BigDecimal clampToUnitInterval(BigDecimal value) {
         if (value.signum() < 0) {
             return BigDecimal.ZERO.setScale(SCALE, ROUNDING);

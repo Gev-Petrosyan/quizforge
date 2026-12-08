@@ -56,15 +56,23 @@ class QuizCompletionFlowIT extends IntegrationTest {
         assertThat(result.at("/result/correctCount").asInt()).isEqualTo(5);
         assertThat(result.at("/result/accuracy").decimalValue()).isEqualByComparingTo("1");
         assertThat(result.at("/adaptation/previousMastery").decimalValue()).isEqualByComparingTo("0.5");
-        assertThat(result.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.625");
+        assertThat(result.at("/adaptation/performanceScore").decimalValue()).isEqualByComparingTo("1");
+        assertThat(result.at("/adaptation/quizDifficulty").asString()).isEqualTo("MEDIUM");
+        assertThat(result.at("/adaptation/difficultyCredit").decimalValue()).isEqualByComparingTo("0.90");
+        assertThat(result.at("/adaptation/attemptScore").decimalValue()).isEqualByComparingTo("0.9");
+        // 0.75 * 0.5 + 0.25 * 0.9 = 0.6
+        assertThat(result.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.6");
         assertThat(result.at("/questions/0/explanation").asString()).isNotBlank();
         assertThat(result.at("/questions/0/correct").asBoolean()).isTrue();
 
         long attemptId = result.get("id").asLong();
         assertThat(attemptRepository.findById(attemptId).orElseThrow().getStatus()).isEqualTo(AttemptStatus.COMPLETED);
         assertThat(masteryRepository.findByProfileIdAndTopicId(profile, JAVA_CORE).orElseThrow().getMastery())
-                .isEqualByComparingTo("0.625");
-        assertThat(eventRepository.findByAttemptIdAndProfileId(attemptId, profile)).isPresent();
+                .isEqualByComparingTo("0.6");
+        assertThat(eventRepository.findByAttemptIdAndProfileId(attemptId, profile)).hasValueSatisfying(event -> {
+            assertThat(event.getQuizDifficulty()).hasToString("MEDIUM");
+            assertThat(event.getDifficultyCredit()).isEqualByComparingTo("0.90");
+        });
     }
 
     @Test

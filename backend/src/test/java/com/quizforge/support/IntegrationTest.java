@@ -119,10 +119,16 @@ public abstract class IntegrationTest {
         });
     }
 
-    /** Completes a whole quiz with the given number of leading correct answers. */
+    /** Completes a whole MEDIUM quiz (difficulty credit 0.90) with the given number of leading correct answers. */
     protected JsonNode completeQuiz(long profileId, long topicId, int questionCount, int correctAnswers)
             throws Exception {
-        long quizId = generateQuiz(profileId, topicId, "MEDIUM", questionCount).get("id").asLong();
+        return completeQuiz(profileId, topicId, "MEDIUM", questionCount, correctAnswers);
+    }
+
+    /** Completes a whole quiz of the given difficulty with the given number of leading correct answers. */
+    protected JsonNode completeQuiz(long profileId, long topicId, String difficulty, int questionCount,
+            int correctAnswers) throws Exception {
+        long quizId = generateQuiz(profileId, topicId, difficulty, questionCount).get("id").asLong();
         long attemptId = startAttempt(profileId, quizId);
         Map<Long, Long> right = answerKey(quizId, true);
         Map<Long, Long> wrong = answerKey(quizId, false);

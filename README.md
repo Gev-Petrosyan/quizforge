@@ -214,9 +214,14 @@ the questions that were answered.
 ```
 accuracy      = correct answers / total questions
 streak score  = longest run of consecutive correct answers / total questions
-attempt score = accuracyWeight × accuracy + streakWeight × streakScore
+performance   = accuracyWeight × accuracy + streakWeight × streakScore
+attempt score = performance × difficulty credit (EASY 0.65, MEDIUM 0.90, HARD 1.00)
 new mastery   = previousMasteryWeight × old mastery + latestAttemptWeight × attempt score   (clamped to [0, 1])
 ```
+
+The learner may pick any difficulty, so the **difficulty credit** stops easy quizzes from counting as much as
+hard ones: perfect EASY quizzes alone converge to 0.65 mastery and never reach HARD, which has to be earned on
+MEDIUM. Each event stores the quiz difficulty and credit it used.
 
 Difficulty bands: mastery **< 0.40 → EASY**, **0.40–0.75 → MEDIUM**, **> 0.75 → HARD**. Two safeguards stop
 difficulty from thrashing:
@@ -244,15 +249,17 @@ not recalculated, and the change itself is logged as a `SETTINGS_UPDATED` event.
 
 ## 16. Example calculation
 
-Defaults, a topic at the initial 0.50 / MEDIUM, and an attempt with **4 of 5 correct and a longest streak of 3**:
+Defaults, a topic at the initial 0.50 / MEDIUM, and a MEDIUM quiz with **4 of 5 correct and a longest streak
+of 3**:
 
 ```
 accuracy      = 4/5 = 0.80          streak score = 3/5 = 0.60
-attempt score = 0.80 × 0.80 + 0.20 × 0.60 = 0.76
-new mastery   = 0.75 × 0.50 + 0.25 × 0.76 = 0.565  → MEDIUM band → difficulty stays MEDIUM
+performance   = 0.80 × 0.80 + 0.20 × 0.60 = 0.76
+attempt score = 0.76 × 0.90 (MEDIUM credit) = 0.684
+new mastery   = 0.75 × 0.50 + 0.25 × 0.684 = 0.546  → MEDIUM band → difficulty stays MEDIUM
 ```
 
-With the latest attempt weight raised to 0.40, a perfect quiz from 0.50 gives `0.60 × 0.50 + 0.40 × 1.0 =
+With the latest attempt weight raised to 0.40, a perfect HARD quiz from 0.50 gives `0.60 × 0.50 + 0.40 × 1.0 =
 0.70` instead of 0.625. A multi-attempt walk-through including hysteresis is in
 [docs/adaptation-algorithm.md](docs/adaptation-algorithm.md#worked-example).
 

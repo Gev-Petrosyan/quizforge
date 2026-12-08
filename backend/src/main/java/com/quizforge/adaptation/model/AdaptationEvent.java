@@ -51,6 +51,19 @@ public class AdaptationEvent {
     @Column(name = "streak_score", updatable = false, precision = 7, scale = 6)
     private BigDecimal streakScore;
 
+    /** Performance before the difficulty credit; null for events recorded before V4. */
+    @Column(name = "performance_score", updatable = false, precision = 7, scale = 6)
+    private BigDecimal performanceScore;
+
+    /** Difficulty of the quiz that was taken; null for events recorded before V4. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "quiz_difficulty", updatable = false, length = 10)
+    private Difficulty quizDifficulty;
+
+    /** Credit applied for {@link #quizDifficulty}; null for events recorded before V4 (no credit then). */
+    @Column(name = "difficulty_credit", updatable = false, precision = 3, scale = 2)
+    private BigDecimal difficultyCredit;
+
     @Column(name = "attempt_score", updatable = false, precision = 7, scale = 6)
     private BigDecimal attemptScore;
 
@@ -98,6 +111,9 @@ public class AdaptationEvent {
         event.attemptId = attemptId;
         event.accuracy = evaluation.accuracy();
         event.streakScore = evaluation.streakScore();
+        event.performanceScore = evaluation.performanceScore();
+        event.quizDifficulty = evaluation.quizDifficulty();
+        event.difficultyCredit = evaluation.difficultyCredit();
         event.attemptScore = evaluation.attemptScore();
         event.previousMastery = previousMastery;
         event.newMastery = newMastery;
@@ -155,6 +171,18 @@ public class AdaptationEvent {
 
     public BigDecimal getAttemptScore() {
         return attemptScore;
+    }
+
+    public BigDecimal getPerformanceScore() {
+        return performanceScore;
+    }
+
+    public Difficulty getQuizDifficulty() {
+        return quizDifficulty;
+    }
+
+    public BigDecimal getDifficultyCredit() {
+        return difficultyCredit;
     }
 
     public Difficulty getPreviousDifficulty() {

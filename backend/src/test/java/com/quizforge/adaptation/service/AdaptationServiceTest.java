@@ -65,12 +65,17 @@ class AdaptationServiceTest {
 
         assertThat(change.previousMastery()).isEqualByComparingTo("0.5");
         assertThat(change.previousDifficulty()).isEqualTo(Difficulty.MEDIUM);
-        assertThat(change.attemptScore()).isEqualByComparingTo("0.76");
-        assertThat(change.newMastery()).isEqualByComparingTo("0.565");
+        // performance 0.76 on a MEDIUM quiz (credit 0.90) -> attempt score 0.684
+        assertThat(change.performanceScore()).isEqualByComparingTo("0.76");
+        assertThat(change.quizDifficulty()).isEqualTo(Difficulty.MEDIUM);
+        assertThat(change.difficultyCredit()).isEqualByComparingTo("0.90");
+        assertThat(change.attemptScore()).isEqualByComparingTo("0.684");
+        // 0.75 * 0.50 + 0.25 * 0.684 = 0.546
+        assertThat(change.newMastery()).isEqualByComparingTo("0.546");
         assertThat(change.decision()).isEqualTo(DifficultyDecision.UNCHANGED);
 
         TopicMastery saved = savedMastery();
-        assertThat(saved.getMastery()).isEqualByComparingTo("0.565");
+        assertThat(saved.getMastery()).isEqualByComparingTo("0.546");
         assertThat(saved.getAttemptsCount()).isEqualTo(1);
         assertThat(saved.getLastAttemptAt()).isEqualTo(NOW);
     }
@@ -87,9 +92,25 @@ class AdaptationServiceTest {
         assertThat(event.getAttemptId()).isEqualTo(42L);
         assertThat(event.getAccuracy()).isEqualByComparingTo("0.8");
         assertThat(event.getStreakScore()).isEqualByComparingTo("0.6");
+        assertThat(event.getPerformanceScore()).isEqualByComparingTo("0.76");
+        assertThat(event.getQuizDifficulty()).isEqualTo(Difficulty.MEDIUM);
+        assertThat(event.getDifficultyCredit()).isEqualByComparingTo("0.90");
+        assertThat(event.getAttemptScore()).isEqualByComparingTo("0.684");
         assertThat(event.getParameters()).isEqualTo(AdaptationParameters.DEFAULTS);
-        assertThat(event.getReason())
-                .contains("4 of 5 correct", "attempt score 0.76", "Mastery 0.50 → 0.565", "stays MEDIUM");
+        assertThat(event.getReason()).contains("4 of 5 correct", "performance 0.76", "A MEDIUM quiz counts 0.90",
+                "attempt score is 0.684", "Mastery 0.50 → 0.546", "stays MEDIUM");
+    }
+
+    @Test
+    void easyQuizzesEarnLessCreditThanTheSameResultOnHarderOnes() {
+        when(masteryRepository.findByProfileIdAndTopicId(PROFILE, TOPIC)).thenReturn(Optional.empty());
+
+        AdaptationChange change = service.applyCompletedAttempt(attempt(5, 5, 5, Difficulty.EASY));
+
+        // perfect performance 1.00 × EASY credit 0.65 -> 0.75 * 0.50 + 0.25 * 0.65 = 0.5375
+        assertThat(change.performanceScore()).isEqualByComparingTo("1");
+        assertThat(change.attemptScore()).isEqualByComparingTo("0.65");
+        assertThat(change.newMastery()).isEqualByComparingTo("0.5375");
     }
 
     @Test
@@ -97,9 +118,9 @@ class AdaptationServiceTest {
         settings.changeParameters(masteryWeights("0.40", "0.60"), NOW);
         when(masteryRepository.findByProfileIdAndTopicId(PROFILE, TOPIC)).thenReturn(Optional.empty());
 
-        AdaptationChange change = service.applyCompletedAttempt(attempt(5, 5, 5));
+        AdaptationChange change = service.applyCompletedAttempt(attempt(5, 5, 5, Difficulty.HARD));
 
-        // 0.4 * 0.5 + 0.6 * 1.0 = 0.8 instead of 0.625 with the default weights
+        // HARD has full credit: 0.4 * 0.5 + 0.6 * 1.0 = 0.8 instead of 0.625 with the default weights
         assertThat(change.newMastery()).isEqualByComparingTo("0.8");
         assertThat(change.newDifficulty()).isEqualTo(Difficulty.HARD);
         assertThat(savedEvent().getParameters().latestAttemptWeight()).isEqualByComparingTo("0.60");
@@ -129,8 +150,13 @@ class AdaptationServiceTest {
         assertThat(savedEvent().getEpoch()).isEqualTo(2);
     }
 
+    /** A MEDIUM quiz: the difficulty a new topic starts at, so the learner follows the recommendation. */
     private static CompletedAttempt attempt(int correct, int total, int streak) {
-        return new CompletedAttempt(PROFILE, TOPIC, 42L, correct, total, streak);
+        return attempt(correct, total, streak, Difficulty.MEDIUM);
+    }
+
+    private static CompletedAttempt attempt(int correct, int total, int streak, Difficulty quizDifficulty) {
+        return new CompletedAttempt(PROFILE, TOPIC, 42L, quizDifficulty, correct, total, streak);
     }
 
     private TopicMastery savedMastery() {

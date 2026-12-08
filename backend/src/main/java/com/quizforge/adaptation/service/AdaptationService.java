@@ -75,7 +75,7 @@ public class AdaptationService {
         Difficulty previousDifficulty = mastery.getCurrentDifficulty();
 
         AttemptEvaluation evaluation = algorithm.evaluateAttempt(attempt.correctAnswers(), attempt.totalQuestions(),
-                attempt.longestCorrectStreak(), parameters);
+                attempt.longestCorrectStreak(), attempt.quizDifficulty(), parameters);
         BigDecimal newMastery = algorithm.updateMastery(previousMastery, evaluation.attemptScore(), parameters);
         DifficultySelection selection = difficultyPolicy.select(previousDifficulty, newMastery, parameters);
 
@@ -87,9 +87,10 @@ public class AdaptationService {
                 attempt.topicId(), attempt.attemptId(), evaluation, previousMastery, newMastery, previousDifficulty,
                 selection.newDifficulty(), selection.decision(), parameters, reason, now));
 
-        return new AdaptationChange(evaluation.accuracy(), evaluation.streakScore(), evaluation.attemptScore(),
-                previousMastery, newMastery, previousDifficulty, selection.newDifficulty(), selection.decision(),
-                reason, ParametersDto.from(parameters));
+        return new AdaptationChange(evaluation.accuracy(), evaluation.streakScore(), evaluation.performanceScore(),
+                evaluation.quizDifficulty(), evaluation.difficultyCredit(), evaluation.attemptScore(), previousMastery,
+                newMastery, previousDifficulty, selection.newDifficulty(), selection.decision(), reason,
+                ParametersDto.from(parameters));
     }
 
     /** Mastery for every topic, including unpracticed topics at the initial mastery. */
@@ -116,6 +117,7 @@ public class AdaptationService {
     public Optional<AdaptationChange> findChangeForAttempt(long profileId, long attemptId) {
         return eventRepository.findByAttemptIdAndProfileId(attemptId, profileId)
                 .map(event -> new AdaptationChange(event.getAccuracy(), event.getStreakScore(),
+                        event.getPerformanceScore(), event.getQuizDifficulty(), event.getDifficultyCredit(),
                         event.getAttemptScore(), event.getPreviousMastery(), event.getNewMastery(),
                         event.getPreviousDifficulty(), event.getNewDifficulty(), event.getDecision(),
                         event.getReason(), ParametersDto.from(event.getParameters())));
@@ -136,6 +138,7 @@ public class AdaptationService {
         TopicRef topic = event.getTopicId() == null ? null : TopicRef.from(topics.get(event.getTopicId()));
         return new AdaptationEventView(event.getId(), event.getType(), event.getEpoch(), topic, event.getAttemptId(),
                 event.getPreviousMastery(), event.getNewMastery(), event.getAccuracy(), event.getStreakScore(),
+                event.getPerformanceScore(), event.getQuizDifficulty(), event.getDifficultyCredit(),
                 event.getAttemptScore(), event.getPreviousDifficulty(), event.getNewDifficulty(),
                 event.getDecision(), event.getReason(), ParametersDto.from(event.getParameters()),
                 event.getCreatedAt());
@@ -147,19 +150,21 @@ public class AdaptationService {
 
     static String explain(AttemptEvaluation evaluation, BigDecimal previousMastery, BigDecimal newMastery,
             AdaptationParameters p, DifficultySelection selection) {
-        return ("%d of %d correct (accuracy %s) with a longest streak of %d (streak score %s) gives attempt score "
-                + "%s = %s × %s + %s × %s. Mastery %s → %s = %s × %s + %s × %s. %s").formatted(
+        return ("%d of %d correct (accuracy %s) with a longest streak of %d (streak score %s) gives performance "
+                + "%s = %s × %s + %s × %s. A %s quiz counts %s of it, so the attempt score is %s. "
+                + "Mastery %s → %s = %s × %s + %s × %s. %s").formatted(
                 evaluation.correctAnswers(), evaluation.totalQuestions(), format(evaluation.accuracy()),
                 evaluation.longestCorrectStreak(), format(evaluation.streakScore()),
-                format(evaluation.attemptScore()), format(p.accuracyWeight()), format(evaluation.accuracy()),
+                format(evaluation.performanceScore()), format(p.accuracyWeight()), format(evaluation.accuracy()),
                 format(p.streakWeight()), format(evaluation.streakScore()),
+                evaluation.quizDifficulty(), format(evaluation.difficultyCredit()), format(evaluation.attemptScore()),
                 format(previousMastery), format(newMastery), format(p.previousMasteryWeight()),
                 format(previousMastery), format(p.latestAttemptWeight()), format(evaluation.attemptScore()),
                 selection.explanation());
     }
 
     /** Input from the attempt module, decoupled from its entities. */
-    public record CompletedAttempt(long profileId, long topicId, long attemptId, int correctAnswers,
-            int totalQuestions, int longestCorrectStreak) {
+    public record CompletedAttempt(long profileId, long topicId, long attemptId, Difficulty quizDifficulty,
+            int correctAnswers, int totalQuestions, int longestCorrectStreak) {
     }
 }

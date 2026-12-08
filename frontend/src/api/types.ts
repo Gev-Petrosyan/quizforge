@@ -110,6 +110,11 @@ export interface Parameters {
 export interface AdaptationChange {
   accuracy: number
   streakScore: number
+  /** Performance before the difficulty credit; null (with the next two) for attempts from before the credit. */
+  performanceScore: number | null
+  quizDifficulty: Difficulty | null
+  difficultyCredit: number | null
+  /** performanceScore × difficultyCredit: the value that entered the mastery update. */
   attemptScore: number
   previousMastery: number
   newMastery: number
@@ -221,6 +226,9 @@ export interface AdaptationEvent {
   newMastery: number | null
   accuracy: number | null
   streakScore: number | null
+  performanceScore: number | null
+  quizDifficulty: Difficulty | null
+  difficultyCredit: number | null
   attemptScore: number | null
   previousDifficulty: Difficulty | null
   newDifficulty: Difficulty | null

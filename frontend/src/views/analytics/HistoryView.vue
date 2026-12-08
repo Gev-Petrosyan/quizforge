@@ -13,7 +13,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import SkeletonBlock from '@/components/ui/SkeletonBlock.vue'
 import { useResource } from '@/composables/useResource'
-import { DECISION_LABEL, dateTime, decimal, duration, mastery, percent } from '@/lib/format'
+import { DECISION_LABEL, DIFFICULTY_LABEL, dateTime, decimal, duration, mastery, percent } from '@/lib/format'
 
 const PAGE_SIZE = 10
 
@@ -167,6 +167,9 @@ const attemptRows = computed(() => attempts.data.value?.content ?? [])
                 Parameters in effect <ArrowRight class="inline size-3 transition-transform group-open:rotate-90" aria-hidden="true" />
               </summary>
               <p class="mt-1.5 font-mono text-xs leading-relaxed text-ink-muted">
+                <template v-if="event.quizDifficulty && event.difficultyCredit !== null">
+                  {{ DIFFICULTY_LABEL[event.quizDifficulty] }} quiz credit × {{ decimal(event.difficultyCredit) }} ·
+                </template>
                 weights {{ decimal(event.parameters.previousMasteryWeight) }}/{{ decimal(event.parameters.latestAttemptWeight) }} ·
                 score {{ decimal(event.parameters.accuracyWeight) }}/{{ decimal(event.parameters.streakWeight) }} ·
                 bands {{ decimal(event.parameters.easyUpperThreshold) }}–{{ decimal(event.parameters.hardLowerThreshold) }} ·

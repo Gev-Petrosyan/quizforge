@@ -325,10 +325,15 @@ Scoring inputs come from `attempt/service/QuizScoringService`:
 ```
 accuracy     = correct / total
 streakScore  = longestStreak / total
-attemptScore = accuracyWeight·accuracy + streakWeight·streakScore          (clamped to [0,1])
+performance  = accuracyWeight·accuracy + streakWeight·streakScore          (clamped to [0,1])
+attemptScore = performance · difficultyCredit(quizDifficulty)             EASY 0.65 · MEDIUM 0.90 · HARD 1.00
 newMastery   = previousMasteryWeight·oldMastery + latestAttemptWeight·attemptScore   (clamped to [0,1])
 ```
 
+- **Difficulty credit** (`AdaptationAlgorithm.difficultyCredit`, constants, not tunable): the learner may pick
+  any difficulty, and without it three perfect EASY quizzes reached HARD. Repeating one score converges to it, so
+  each credit is that level's mastery ceiling (EASY tops out at 0.65 < 0.78). Events store `quiz_difficulty`,
+  `performance_score`, `difficulty_credit` (V4; NULL for older events, whose attempt score had no credit).
 - **Precision:** `BigDecimal`, scale **6**, **HALF_EVEN** (`Decimals.SCALE/ROUNDING`); never `double`.
   `Decimals.format` (3 decimals, at least 2) is used only in explanation text.
 - **Bands** (`bandFor`): mastery `< easyUpperThreshold` is EASY; `> hardLowerThreshold` is HARD; values in
@@ -364,10 +369,10 @@ newMastery   = previousMasteryWeight·oldMastery + latestAttemptWeight·attemptS
 - initialMastery is in [0.10, 0.90].
 - The DB CHECKs are a looser backstop.
 
-**Example** (defaults, initial topic, 4/5 correct, longest streak 3):
-accuracy 0.80, streakScore 0.60 → attemptScore 0.8·0.8 + 0.2·0.6 = **0.76** → mastery 0.75·0.50 + 0.25·0.76 =
-**0.565** → MEDIUM band → `UNCHANGED`. The full five-step walk-through (including `HELD_BY_MARGIN` at 0.755312
-and HALF_EVEN rounding) is in `docs/adaptation-algorithm.md`. It is executed by `DocumentedExampleTest`, so
+**Example** (defaults, initial topic, MEDIUM quiz, 4/5 correct, longest streak 3):
+accuracy 0.80, streakScore 0.60 → performance 0.8·0.8 + 0.2·0.6 = **0.76** → × 0.90 = **0.684** → mastery
+0.75·0.50 + 0.25·0.684 = **0.546** → MEDIUM band → `UNCHANGED`. The full six-step walk-through (including
+`HELD_BY_MARGIN` at 0.750656) is in `docs/adaptation-algorithm.md`. It is executed by `DocumentedExampleTest`, so
 **changing the engine means updating that test and the doc together.**
 
 **Persistence:**
