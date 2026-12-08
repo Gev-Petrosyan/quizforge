@@ -67,12 +67,33 @@ public class ProfileService {
                 .map(profile -> new ProfileCredentials(profile.getId(), profile.getPasswordHash()));
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void changePasswordHash(long profileId, String passwordHash) {
+        load(profileId).changePasswordHash(passwordHash, clock.instant());
+    }
+
+    /**
+     * Gives an existing profile without credentials a sign-in, keeping all its data.
+     *
+     * @return false when the profile does not exist or already has credentials
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean claimProfileWithoutCredentials(long profileId, String username, String passwordHash) {
+        return profileRepository.findById(profileId)
+                .filter(profile -> !profile.hasCredentials())
+                .map(profile -> {
+                    profile.assignCredentials(username, passwordHash, clock.instant());
+                    return true;
+                })
+                .orElse(false);
+    }
+
     private Profile load(long profileId) {
         return profileRepository.findById(profileId)
                 .orElseThrow(() -> new ResourceNotFoundException("profile", profileId));
     }
 
-    private static ConflictException usernameTaken() {
+    public static ConflictException usernameTaken() {
         return new ConflictException("USERNAME_TAKEN", "This username is already taken.");
     }
 

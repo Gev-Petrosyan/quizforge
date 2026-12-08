@@ -7,7 +7,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.quizforge.support.IntegrationTest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -48,6 +54,14 @@ class AuthFlowIT extends IntegrationTest {
     }
 
     @Test
+    void theDemoUsernameIsReservedEvenWhileTheDemoAccountIsDisabled() throws Exception {
+        // The demo account's password is reset at startup, so nobody else may own that name.
+        registerRequest("Demo", TEST_PASSWORD, "Impostor")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("USERNAME_TAKEN"));
+    }
+
+    @Test
     void registrationValidatesEveryField() throws Exception {
         registerRequest("a b", "short", " ")
                 .andExpect(status().isBadRequest())
@@ -81,6 +95,41 @@ class AuthFlowIT extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(jsonMapper.readTree(unknownUser).get("detail"))
                 .isEqualTo(jsonMapper.readTree(wrongPassword).get("detail"));
+    }
+
+    @Test
+    void repeatedFailedSignInsLockTheUsernameOut() throws Exception {
+        String username = uniqueUsername();
+        register(username, TEST_PASSWORD, "Learner");
+        for (int i = 0; i < 5; i++) {
+            loginRequest(username, "wrong password").andExpect(status().isUnauthorized());
+        }
+
+        loginRequest(username.toUpperCase(), TEST_PASSWORD)
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("TOO_MANY_SIGN_IN_ATTEMPTS"));
+        loginRequest(uniqueUsername(), TEST_PASSWORD).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void aBurstOfParallelGuessesCannotExceedTheFailureLimit() throws Exception {
+        String username = uniqueUsername();
+        register(username, TEST_PASSWORD, "Learner");
+        Callable<Integer> guess = () -> loginRequest(username, "wrong password").andReturn().getResponse().getStatus();
+
+        List<Future<Integer>> results = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(12)) {
+            for (int i = 0; i < 12; i++) {
+                results.add(pool.submit(guess));
+            }
+        }
+        List<Integer> statuses = new ArrayList<>();
+        for (Future<Integer> result : results) {
+            statuses.add(result.get());
+        }
+        // Only five password checks may run; the rest are refused before BCrypt, however the requests interleave.
+        assertThat(statuses).filteredOn(code -> code == 401).hasSize(5);
+        assertThat(statuses).filteredOn(code -> code == 429).hasSize(7);
     }
 
     @Test

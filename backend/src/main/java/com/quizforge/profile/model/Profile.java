@@ -62,6 +62,25 @@ public class Profile {
         return profile;
     }
 
+    public boolean hasCredentials() {
+        return username != null;
+    }
+
+    /** Gives a credential-less profile (the V2 prototype profile) a sign-in. The username must be normalized. */
+    public void assignCredentials(String username, String passwordHash, Instant now) {
+        if (hasCredentials()) {
+            throw new IllegalStateException("Profile %d already has credentials".formatted(id));
+        }
+        this.username = username;
+        this.passwordHash = passwordHash;
+        this.updatedAt = now;
+    }
+
+    public void changePasswordHash(String passwordHash, Instant now) {
+        this.passwordHash = passwordHash;
+        this.updatedAt = now;
+    }
+
     public void updatePreferences(String displayName, int preferredQuestionCount, boolean timerEnabled, Instant now) {
         this.displayName = displayName;
         this.preferredQuestionCount = (short) preferredQuestionCount;

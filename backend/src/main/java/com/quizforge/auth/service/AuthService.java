@@ -26,19 +26,27 @@ public class AuthService {
     private final AdaptationSettingsService adaptationSettingsService;
     private final SessionService sessionService;
     private final PasswordEncoder passwordEncoder;
+    private final LoginThrottle loginThrottle;
     /** Checked against when the username is unknown, so both failure paths take the same time. */
     private final String timingDummyHash;
 
     public AuthService(ProfileService profileService, AdaptationSettingsService adaptationSettingsService,
-            SessionService sessionService, PasswordEncoder passwordEncoder) {
+            SessionService sessionService, PasswordEncoder passwordEncoder, LoginThrottle loginThrottle) {
         this.profileService = profileService;
         this.adaptationSettingsService = adaptationSettingsService;
         this.sessionService = sessionService;
         this.passwordEncoder = passwordEncoder;
+        this.loginThrottle = loginThrottle;
         this.timingDummyHash = passwordEncoder.encode("timing-equalization-only");
     }
 
-    /** Creates the profile, its default adaptation settings and a first session in one transaction. */
+    /**
+     * Creates the profile, its default adaptation settings and a first session in one transaction.
+     *
+     * <p>The demo username is always reserved, even while the demo account is disabled: the
+     * {@link DemoAccountInitializer} resets that account's password at startup, so a learner who had registered
+     * it themselves would lose their account to whoever knows the configured demo password.
+     */
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         if (exceedsBcryptLimit(request.password())) {
@@ -46,21 +54,32 @@ public class AuthService {
                     List.of("password: must be at most %d bytes when encoded as UTF-8"
                             .formatted(AuthDtos.MAX_PASSWORD_BYTES)));
         }
-        ProfileResponse profile = profileService.createAccount(normalize(request.username()),
+        String username = normalize(request.username());
+        if (DemoAccountInitializer.DEMO_USERNAME.equals(username)) {
+            throw ProfileService.usernameTaken();
+        }
+        ProfileResponse profile = profileService.createAccount(username,
                 passwordEncoder.encode(request.password()), request.displayName().trim());
         adaptationSettingsService.initializeFor(profile.id());
         return respond(sessionService.issue(profile.id()), profile);
     }
 
+    /**
+     * Refused with 429 after repeated failures for the username, before the password is even checked. The
+     * attempt is counted up front and cleared only on success; see {@link LoginThrottle}.
+     */
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        Optional<ProfileCredentials> credentials = profileService.findCredentials(normalize(request.username()));
+        String username = normalize(request.username());
+        loginThrottle.recordAttempt(username);
+        Optional<ProfileCredentials> credentials = profileService.findCredentials(username);
         boolean tooLong = exceedsBcryptLimit(request.password());
         String hash = credentials.map(ProfileCredentials::passwordHash).orElse(timingDummyHash);
         boolean matches = !tooLong && passwordEncoder.matches(request.password(), hash);
         if (credentials.isEmpty() || !matches) {
             throw new InvalidCredentialsException();
         }
+        loginThrottle.recordSuccess(username);
         long profileId = credentials.get().profileId();
         return respond(sessionService.issue(profileId), profileService.getProfile(profileId));
     }

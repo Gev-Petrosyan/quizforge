@@ -27,7 +27,7 @@ class SessionServiceTest {
     private static final Duration TTL = Duration.ofDays(7);
 
     private final AuthSessionRepository repository = mock(AuthSessionRepository.class);
-    private final SessionService service = new SessionService(repository, new AuthProperties(TTL),
+    private final SessionService service = new SessionService(repository, new AuthProperties(TTL, null, null),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test

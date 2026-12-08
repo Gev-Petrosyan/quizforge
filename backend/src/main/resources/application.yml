@@ -41,6 +41,12 @@ quizforge:
   auth:
     # How long a sign-in stays valid. Each sign-in creates a new session; sign-out revokes it early.
     session-ttl: ${QUIZFORGE_SESSION_TTL:7d}
+    # When set (8-72 characters), a "demo" account with this password is ready at startup. Local demos only.
+    demo-password: ${QUIZFORGE_DEMO_PASSWORD:}
+    login:
+      # Consecutive failed sign-ins for one username before it is locked out for the lockout period.
+      max-failures: 5
+      lockout: 15m
   generation:
     # demo (no API key, curated question bank) or anthropic (Claude via the official SDK)
     provider: ${QUIZFORGE_GENERATION_PROVIDER:demo}
