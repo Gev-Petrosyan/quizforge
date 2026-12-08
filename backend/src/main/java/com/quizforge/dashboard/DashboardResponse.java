@@ -7,9 +7,13 @@ import com.quizforge.topic.dto.TopicResponse;
 import java.math.BigDecimal;
 import java.util.List;
 
+/**
+ * @param weakAreaThreshold practiced topics below this mastery are listed in {@code weakAreas}; it is the
+ *                          learner's current initial mastery
+ */
 public record DashboardResponse(Statistics statistics, List<AttemptSummary> recentAttempts,
-        List<TopicMasteryView> topicMastery, List<TopicMasteryView> weakAreas, Recommendation recommendation,
-        List<PopularTopic> popularTopics) {
+        List<TopicMasteryView> topicMastery, List<TopicMasteryView> weakAreas, BigDecimal weakAreaThreshold,
+        Recommendation recommendation, List<PopularTopic> popularTopics) {
 
     /**
      * @param averageAccuracy correct answers / questions over all completed quizzes (weighted by quiz length);

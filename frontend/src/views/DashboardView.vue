@@ -128,7 +128,7 @@ function attemptLink(attempt: AttemptSummary) {
         </div>
       </section>
 
-      <AppCard title="Weak areas" description="Topics below 0.50 mastery">
+      <AppCard title="Weak areas" :description="`Topics below your starting mastery, ${mastery(data.weakAreaThreshold)}`">
         <ul v-if="data.weakAreas.length" class="space-y-4" role="list">
           <li v-for="item in data.weakAreas" :key="item.topic.id">
             <div class="mb-2 flex items-center justify-between gap-3">
@@ -144,7 +144,7 @@ function attemptLink(attempt: AttemptSummary) {
           v-else
           :icon="Flame"
           title="No weak areas"
-          :description="stats.topicsPracticed ? 'Every practised topic is at 0.50 mastery or above.' : 'Weak topics appear here once you complete a few quizzes.'"
+          :description="stats.topicsPracticed ? `Every practised topic is at ${mastery(data.weakAreaThreshold)} mastery or above.` : 'Weak topics appear here once you complete a few quizzes.'"
         />
       </AppCard>
     </div>

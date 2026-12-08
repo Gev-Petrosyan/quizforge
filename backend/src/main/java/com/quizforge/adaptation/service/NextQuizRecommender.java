@@ -4,6 +4,7 @@ import static com.quizforge.adaptation.engine.Decimals.format;
 
 import com.quizforge.adaptation.dto.AdaptationDtos.Recommendation;
 import com.quizforge.adaptation.dto.AdaptationDtos.TopicMasteryView;
+import com.quizforge.adaptation.model.AdaptationParameters;
 import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
@@ -19,25 +20,25 @@ import org.springframework.stereotype.Service;
  *     <li>otherwise: the practiced topic with the lowest mastery.</li>
  * </ol>
  * The difficulty is always the topic's current adaptive difficulty.
+ *
+ * <p>A <b>weak area</b> is a practiced topic whose mastery is below {@code initialMastery}: the learner has shown
+ * less than the neutral starting point every topic gets. Tying it to that parameter, instead of a fixed number,
+ * keeps weak areas consistent when the learner tunes the algorithm (0.50 with the defaults).
  */
 @Service
 public class NextQuizRecommender {
 
     /** Practiced topics below this mastery are reported as weak areas. */
-    public static final BigDecimal WEAK_AREA_THRESHOLD = new BigDecimal("0.50");
-
-    private final AdaptationService adaptationService;
-
-    public NextQuizRecommender(AdaptationService adaptationService) {
-        this.adaptationService = adaptationService;
+    public static BigDecimal weakAreaThreshold(AdaptationParameters parameters) {
+        return parameters.initialMastery();
     }
 
-    public Optional<Recommendation> recommend(long profileId) {
-        return recommend(adaptationService.getTopicMasteries(profileId));
+    public static boolean isWeak(TopicMasteryView view, AdaptationParameters parameters) {
+        return view.practiced() && view.mastery().compareTo(weakAreaThreshold(parameters)) < 0;
     }
 
     /** @param masteries all topics, most popular first (as returned by AdaptationService) */
-    public Optional<Recommendation> recommend(List<TopicMasteryView> masteries) {
+    public Optional<Recommendation> recommend(List<TopicMasteryView> masteries, AdaptationParameters parameters) {
         List<TopicMasteryView> practiced = masteries.stream().filter(TopicMasteryView::practiced).toList();
         Optional<TopicMasteryView> firstUnpracticed = masteries.stream().filter(view -> !view.practiced()).findFirst();
         if (practiced.isEmpty()) {
@@ -45,8 +46,9 @@ public class NextQuizRecommender {
                     "Start with %s, the most popular topic. Your first quiz uses the initial %s difficulty."
                             .formatted(view.topic().name(), view.currentDifficulty())));
         }
+
         TopicMasteryView weakest = practiced.stream().min(Comparator.comparing(TopicMasteryView::mastery)).orElseThrow();
-        if (isWeak(weakest)) {
+        if (isWeak(weakest, parameters)) {
             return Optional.of(toRecommendation(weakest,
                     "%s is your weakest area (mastery %s). Practicing it at %s difficulty targets the biggest gap."
                             .formatted(weakest.topic().name(), format(weakest.mastery()), weakest.currentDifficulty())));
@@ -55,15 +57,11 @@ public class NextQuizRecommender {
             TopicMasteryView next = firstUnpracticed.get();
             return Optional.of(toRecommendation(next,
                     "All practiced topics are at or above %s mastery. Broaden your coverage with %s."
-                            .formatted(format(WEAK_AREA_THRESHOLD), next.topic().name())));
+                            .formatted(format(weakAreaThreshold(parameters)), next.topic().name())));
         }
         return Optional.of(toRecommendation(weakest,
                 "Every topic is practiced. %s has the lowest mastery (%s); a %s quiz will strengthen it."
                         .formatted(weakest.topic().name(), format(weakest.mastery()), weakest.currentDifficulty())));
-    }
-
-    public static boolean isWeak(TopicMasteryView view) {
-        return view.practiced() && view.mastery().compareTo(WEAK_AREA_THRESHOLD) < 0;
     }
 
     private static Recommendation toRecommendation(TopicMasteryView view, String reason) {

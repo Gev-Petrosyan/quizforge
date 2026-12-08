@@ -105,14 +105,14 @@ parameters, createdAt`. Fields marked `?` are set only for attempt events.
 
 ## Dashboard
 
-`GET /dashboard` returns `{ statistics, recentAttempts (5), topicMastery, weakAreas (≤ 3, mastery < 0.50),
+`GET /dashboard` returns `{ statistics, recentAttempts (5), topicMastery, weakAreas (≤ 3, mastery < weakAreaThreshold), weakAreaThreshold (the current `initialMastery`, 0.50 by default),
 recommendation, popularTopics (4) }`, where `statistics = { completedQuizzes, averageAccuracy, overallMastery,
 topicsPracticed, totalTopics, totalStudySeconds }`.
 
 The recommendation picks, in order:
 
 1. The most popular topic, if nothing has been practised yet.
-2. Otherwise the weakest practised topic, if its mastery is below 0.50.
+2. Otherwise the weakest practised topic, if its mastery is below `weakAreaThreshold` (the current initial mastery).
 3. Otherwise the most popular unpractised topic.
 4. Otherwise the topic with the lowest mastery.
 

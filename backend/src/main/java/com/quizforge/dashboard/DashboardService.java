@@ -2,7 +2,9 @@ package com.quizforge.dashboard;
 
 import com.quizforge.adaptation.dto.AdaptationDtos.TopicMasteryView;
 import com.quizforge.adaptation.engine.Decimals;
+import com.quizforge.adaptation.model.AdaptationParameters;
 import com.quizforge.adaptation.service.AdaptationService;
+import com.quizforge.adaptation.service.AdaptationSettingsService;
 import com.quizforge.adaptation.service.NextQuizRecommender;
 import com.quizforge.attempt.dto.AttemptDtos.AttemptSummary;
 import com.quizforge.attempt.model.AttemptStatus;
@@ -32,14 +34,17 @@ public class DashboardService {
     private final AttemptService attemptService;
     private final QuizAttemptRepository attemptRepository;
     private final AdaptationService adaptationService;
+    private final AdaptationSettingsService settingsService;
     private final NextQuizRecommender recommender;
     private final TopicService topicService;
 
     public DashboardService(AttemptService attemptService, QuizAttemptRepository attemptRepository,
-            AdaptationService adaptationService, NextQuizRecommender recommender, TopicService topicService) {
+            AdaptationService adaptationService, AdaptationSettingsService settingsService,
+            NextQuizRecommender recommender, TopicService topicService) {
         this.attemptService = attemptService;
         this.attemptRepository = attemptRepository;
         this.adaptationService = adaptationService;
+        this.settingsService = settingsService;
         this.recommender = recommender;
         this.topicService = topicService;
     }
@@ -50,13 +55,15 @@ public class DashboardService {
         List<TopicMasteryView> practiced = masteries.stream().filter(TopicMasteryView::practiced).toList();
         List<AttemptSummary> recent = attemptService.list(profileId, AttemptStatus.COMPLETED,
                 PageRequest.of(0, RECENT_ATTEMPTS)).content();
+        AdaptationParameters parameters = settingsService.currentParameters(profileId);
         List<TopicMasteryView> weakAreas = practiced.stream()
-                .filter(NextQuizRecommender::isWeak)
+                .filter(view -> NextQuizRecommender.isWeak(view, parameters))
                 .sorted(Comparator.comparing(TopicMasteryView::mastery))
                 .limit(WEAK_AREAS)
                 .toList();
         return new DashboardResponse(statistics(profileId, masteries, practiced), recent, masteries, weakAreas,
-                recommender.recommend(masteries).orElse(null), popularTopics());
+                NextQuizRecommender.weakAreaThreshold(parameters),
+                recommender.recommend(masteries, parameters).orElse(null), popularTopics());
     }
 
     private Statistics statistics(long profileId, List<TopicMasteryView> all, List<TopicMasteryView> practiced) {

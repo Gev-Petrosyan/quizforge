@@ -259,6 +259,8 @@ export interface Dashboard {
   recentAttempts: AttemptSummary[]
   topicMastery: TopicMastery[]
   weakAreas: TopicMastery[]
+  /** Practised topics below this mastery are weak areas: the learner's current initial mastery. */
+  weakAreaThreshold: number
   recommendation: Recommendation | null
   popularTopics: { topic: Topic; completedAttempts: number }[]
 }

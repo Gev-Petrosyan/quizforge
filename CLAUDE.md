@@ -231,7 +231,7 @@ Base `/api`. All endpoints except the three `/auth` ones need a bearer token (§
 | POST `/auth/register` | AuthController → AuthService | `RegisterRequest` (username 3–30 `[A-Za-z0-9._-]`, password 8–72 chars and ≤ 72 UTF-8 bytes, displayName ≤ 80) → 201 `AuthResponse(token, expiresAt, profile)` | one transaction: profile + default adaptation settings + session; 409 `USERNAME_TAKEN` (case-insensitive), 422 `INVALID_PASSWORD` |
 | POST `/auth/login` | AuthController → AuthService | `LoginRequest` → `AuthResponse` | 401 `INVALID_CREDENTIALS` for unknown user and wrong password alike (dummy BCrypt check equalizes timing); each login is a new session |
 | POST `/auth/logout` | AuthController → SessionService | bearer token → 204 | public and idempotent; revokes only that token |
-| GET `/dashboard` | DashboardController | → `DashboardResponse` | statistics, 5 recent attempts, topic mastery, weak areas (< 0.50, max 3), recommendation, 4 popular topics |
+| GET `/dashboard` | DashboardController | → `DashboardResponse` | statistics, 5 recent attempts, topic mastery, weak areas (mastery < `initialMastery`, max 3) + `weakAreaThreshold`, recommendation, 4 popular topics |
 | GET, PUT `/profile` | ProfileController | `UpdateProfileRequest` (displayName ≤ 80, preferredQuestionCount 3–8, timerEnabled) → `ProfileResponse` | |
 | GET `/topics`, `/topics/{id}` | TopicController | → `TopicResponse` | ordered by popularity |
 | GET `/quizzes/generator` | QuizController | → `GeneratorInfoResponse` | active provider and limits |

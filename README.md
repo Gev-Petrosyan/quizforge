@@ -21,7 +21,7 @@ persisted data; nothing in the UI is mocked.
 
 | Area | What it does |
 | --- | --- |
-| **Dashboard** | Completed quizzes, accuracy (correct answers / questions across all quizzes), overall mastery, topics practised, study time; recommended next quiz with a reason; weak areas (< 0.50 mastery); mastery by topic; popular topics; recent attempts. |
+| **Dashboard** | Completed quizzes, accuracy (correct answers / questions across all quizzes), overall mastery, topics practised, study time; recommended next quiz with a reason; weak areas (practised topics below the starting mastery, 0.50 by default); mastery by topic; popular topics; recent attempts. |
 | **Quiz Factory** | Topic cards with current mastery, difficulty pre-selected from the algorithm (overridable), 3–8 questions, optional source material (AI mode), generate / regenerate / start, loading / error / success states. Answers are never sent to the browser before submission. |
 | **Quiz Player** | One question at a time, 4 options, progress bar and question navigator, previous / next, keyboard shortcuts (1–4, A–D, ← →), optional elapsed-time timer, progress kept across page reloads, confirmation for unanswered questions, double-submit protection. |
 | **Results** | Score, correct / incorrect / unanswered, longest streak, time taken, attempt score, mastery before → after, difficulty change with the decision and the full reasoning, per-question review with correct answers, explanations and sources, next-step actions. |

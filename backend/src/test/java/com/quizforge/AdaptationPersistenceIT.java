@@ -124,6 +124,24 @@ class AdaptationPersistenceIT extends IntegrationTest {
     }
 
     @Test
+    void weakAreasFollowTheConfiguredInitialMastery() throws Exception {
+        long profile = createProfile();
+        mockMvc.perform(as(profile, put("/api/adaptation/settings")).content("""
+                {"previousMasteryWeight": 0.75, "latestAttemptWeight": 0.25, "accuracyWeight": 0.80,
+                 "streakWeight": 0.20, "easyUpperThreshold": 0.40, "hardLowerThreshold": 0.75,
+                 "hysteresisMargin": 0.03, "initialMastery": 0.70}""")).andExpect(status().isOk());
+
+        // 0.75 * 0.70 + 0.25 * 0 = 0.525: above the default 0.50, but below this learner's starting point
+        completeQuiz(profile, JAVA_CORE, 4, 0);
+
+        mockMvc.perform(as(profile, get("/api/dashboard")))
+                .andExpect(jsonPath("$.weakAreaThreshold").value(0.7))
+                .andExpect(jsonPath("$.weakAreas.length()").value(1))
+                .andExpect(jsonPath("$.weakAreas[0].mastery").value(0.525))
+                .andExpect(jsonPath("$.recommendation.topic.id").value(JAVA_CORE));
+    }
+
+    @Test
     void restoreDefaultsResetsParametersButKeepsMastery() throws Exception {
         long profile = createProfile();
         mockMvc.perform(as(profile, put("/api/adaptation/settings")).content(RESPONSIVE_WEIGHTS));
