@@ -16,7 +16,7 @@ public final class Decimals {
     private Decimals() {
     }
 
-    public static BigDecimal ratio(int numerator, int denominator) {
+    public static BigDecimal ratio(long numerator, long denominator) {
         return BigDecimal.valueOf(numerator).divide(BigDecimal.valueOf(denominator), SCALE, ROUNDING);
     }
 

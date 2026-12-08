@@ -89,6 +89,19 @@ class QuizCompletionFlowIT extends IntegrationTest {
     }
 
     @Test
+    void dashboardAccuracyCountsAnswersNotQuizzes() throws Exception {
+        long profile = createProfile();
+        completeQuiz(profile, JAVA_CORE, 3, 3);
+        completeQuiz(profile, JAVA_CORE, 8, 0);
+
+        // 3 of 11 answers correct; averaging the two quizzes (100 % and 0 %) would wrongly give 50 %
+        mockMvc.perform(as(profile, get("/api/dashboard")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.statistics.completedQuizzes").value(2))
+                .andExpect(jsonPath("$.statistics.averageAccuracy").value(0.272727));
+    }
+
+    @Test
     void aQuizHasOneAttemptThatCanBeResumedButNotRetaken() throws Exception {
         long profile = createProfile();
         long quizId = generateQuiz(profile, JAVA_CORE, "EASY", 3).get("id").asLong();

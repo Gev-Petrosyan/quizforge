@@ -12,7 +12,8 @@ public record DashboardResponse(Statistics statistics, List<AttemptSummary> rece
         List<PopularTopic> popularTopics) {
 
     /**
-     * @param averageAccuracy null until the first completed quiz
+     * @param averageAccuracy correct answers / questions over all completed quizzes (weighted by quiz length);
+     *                        null until the first completed quiz
      * @param overallMastery  mean mastery of practiced topics; null when nothing is practiced
      */
     public record Statistics(long completedQuizzes, BigDecimal averageAccuracy, BigDecimal overallMastery,

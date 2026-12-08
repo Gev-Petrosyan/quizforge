@@ -61,8 +61,8 @@ public class DashboardService {
 
     private Statistics statistics(long profileId, List<TopicMasteryView> all, List<TopicMasteryView> practiced) {
         AttemptStatistics stats = attemptRepository.statistics(profileId);
-        BigDecimal averageAccuracy = stats.averageAccuracy() == null ? null
-                : BigDecimal.valueOf(stats.averageAccuracy()).setScale(Decimals.SCALE, Decimals.ROUNDING);
+        BigDecimal averageAccuracy = stats.totalQuestions() == 0 ? null
+                : Decimals.ratio(stats.correctAnswers(), stats.totalQuestions());
         BigDecimal overallMastery = practiced.isEmpty() ? null
                 : practiced.stream().map(TopicMasteryView::mastery).reduce(BigDecimal.ZERO, BigDecimal::add)
                         .divide(BigDecimal.valueOf(practiced.size()), Decimals.SCALE, Decimals.ROUNDING);

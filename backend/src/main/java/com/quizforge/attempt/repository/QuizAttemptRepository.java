@@ -39,9 +39,14 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
 
     long countByProfileIdAndStatus(long profileId, AttemptStatus status);
 
+    /**
+     * Sums answers rather than averaging per-attempt accuracy, so a 3-question quiz does not weigh as much as an
+     * 8-question one (3/3 and 0/8 are 3 of 11 correct, not 50 %).
+     */
     @Query("""
             select new com.quizforge.attempt.repository.AttemptStatistics(
-                count(a), avg(a.accuracy), coalesce(sum(a.durationSeconds), 0L))
+                count(a), coalesce(sum(a.correctCount), 0L), coalesce(sum(a.totalQuestions), 0L),
+                coalesce(sum(a.durationSeconds), 0L))
             from QuizAttempt a
             where a.profileId = :profileId and a.status = com.quizforge.attempt.model.AttemptStatus.COMPLETED""")
     AttemptStatistics statistics(long profileId);
@@ -53,12 +58,4 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
             where a.status = com.quizforge.attempt.model.AttemptStatus.COMPLETED
             group by q.topic.id""")
     List<TopicAttemptCount> countCompletedByTopic();
-
-    /** Average accuracy of the profile's completed attempts per topic. */
-    @Query("""
-            select new com.quizforge.attempt.repository.TopicAccuracy(q.topic.id, avg(a.accuracy), count(a))
-            from QuizAttempt a join a.quiz q
-            where a.profileId = :profileId and a.status = com.quizforge.attempt.model.AttemptStatus.COMPLETED
-            group by q.topic.id""")
-    List<TopicAccuracy> accuracyByTopic(long profileId);
 }

@@ -72,7 +72,7 @@ function attemptLink(attempt: AttemptSummary) {
   <div v-else-if="data && stats" class="space-y-6">
     <section aria-label="Key statistics" class="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
       <StatTile label="Quizzes completed" :value="String(stats.completedQuizzes)" :icon="CircleCheckBig" hint="All time" />
-      <StatTile label="Average accuracy" :value="percent(stats.averageAccuracy)" :icon="Target" hint="Across completed quizzes" />
+      <StatTile label="Accuracy" :value="percent(stats.averageAccuracy)" :icon="Target" hint="Correct answers across all quizzes" />
       <StatTile label="Overall mastery" :value="mastery(stats.overallMastery)" :icon="Gauge" hint="Mean of practised topics" />
       <StatTile
         label="Topics practised"
