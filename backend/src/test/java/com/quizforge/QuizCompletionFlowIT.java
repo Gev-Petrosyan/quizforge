@@ -1,0 +1,150 @@
+package com.quizforge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.quizforge.adaptation.repository.AdaptationEventRepository;
+import com.quizforge.adaptation.repository.TopicMasteryRepository;
+import com.quizforge.attempt.model.AttemptStatus;
+import com.quizforge.attempt.repository.QuizAttemptRepository;
+import com.quizforge.support.IntegrationTest;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.JsonNode;
+
+class QuizCompletionFlowIT extends IntegrationTest {
+
+    private static final long JAVA_CORE = 1L;
+
+    @Autowired
+    private QuizAttemptRepository attemptRepository;
+    @Autowired
+    private TopicMasteryRepository masteryRepository;
+    @Autowired
+    private AdaptationEventRepository eventRepository;
+
+    @Test
+    void demoProviderGeneratesAndPersistsAQuizWithoutRevealingAnswers() throws Exception {
+        long profile = createProfile();
+
+        JsonNode quiz = generateQuiz(profile, JAVA_CORE, "HARD", 6);
+
+        assertThat(quiz.get("provider").asString()).isEqualTo("DEMO");
+        assertThat(quiz.get("questions")).hasSize(6);
+        assertThat(quiz.toString()).doesNotContain("\"correct\"", "explanation");
+        Map<Long, Long> key = answerKey(quiz.get("id").asLong(), true);
+        assertThat(key).hasSize(6);
+        mockMvc.perform(as(profile, get("/api/quizzes/" + quiz.get("id").asLong())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.difficulty").value("HARD"));
+    }
+
+    @Test
+    void completingAQuizScoresOnTheServerAndUpdatesAdaptationAtomically() throws Exception {
+        long profile = createProfile();
+
+        JsonNode result = completeQuiz(profile, JAVA_CORE, 5, 5);
+
+        assertThat(result.get("status").asString()).isEqualTo("COMPLETED");
+        assertThat(result.at("/result/correctCount").asInt()).isEqualTo(5);
+        assertThat(result.at("/result/accuracy").decimalValue()).isEqualByComparingTo("1");
+        assertThat(result.at("/adaptation/previousMastery").decimalValue()).isEqualByComparingTo("0.5");
+        assertThat(result.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.625");
+        assertThat(result.at("/questions/0/explanation").asString()).isNotBlank();
+        assertThat(result.at("/questions/0/correct").asBoolean()).isTrue();
+
+        long attemptId = result.get("id").asLong();
+        assertThat(attemptRepository.findById(attemptId).orElseThrow().getStatus()).isEqualTo(AttemptStatus.COMPLETED);
+        assertThat(masteryRepository.findByProfileIdAndTopicId(profile, JAVA_CORE).orElseThrow().getMastery())
+                .isEqualByComparingTo("0.625");
+        assertThat(eventRepository.findByAttemptIdAndProfileId(attemptId, profile)).isPresent();
+    }
+
+    @Test
+    void zeroCorrectAnswersAreScoredAndPersisted() throws Exception {
+        long profile = createProfile();
+
+        JsonNode result = completeQuiz(profile, JAVA_CORE, 4, 0);
+
+        assertThat(result.at("/result/correctCount").asInt()).isZero();
+        assertThat(result.at("/result/incorrectCount").asInt()).isEqualTo(4);
+        assertThat(result.at("/adaptation/newMastery").decimalValue()).isEqualByComparingTo("0.375");
+        assertThat(result.at("/adaptation/decision").asString()).isEqualTo("HELD_BY_MARGIN");
+    }
+
+    @Test
+    void secondSubmissionOfTheSameAttemptIsRejected() throws Exception {
+        long profile = createProfile();
+        long quizId = generateQuiz(profile, JAVA_CORE, "EASY", 3).get("id").asLong();
+        long attemptId = startAttempt(profile, quizId);
+        Map<Long, Long> answers = answerKey(quizId, true);
+
+        submit(profile, attemptId, answers).andExpect(status().isOk());
+        submit(profile, attemptId, answers)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ATTEMPT_ALREADY_SUBMITTED"));
+
+        assertThat(eventRepository.countByProfileId(profile)).isEqualTo(1);
+        assertThat(masteryRepository.findByProfileIdAndTopicId(profile, JAVA_CORE).orElseThrow().getAttemptsCount())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void concurrentDuplicateSubmissionsCompleteTheAttemptExactlyOnce() throws Exception {
+        long profile = createProfile();
+        long quizId = generateQuiz(profile, JAVA_CORE, "EASY", 3).get("id").asLong();
+        long attemptId = startAttempt(profile, quizId);
+        Map<Long, Long> answers = answerKey(quizId, true);
+        Callable<Integer> submission = () -> submit(profile, attemptId, answers).andReturn().getResponse().getStatus();
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Integer> first = pool.submit(submission);
+            Future<Integer> second = pool.submit(submission);
+            assertThat(java.util.List.of(first.get(), second.get())).containsExactlyInAnyOrder(200, 409);
+        }
+        assertThat(eventRepository.countByProfileId(profile)).isEqualTo(1);
+    }
+
+    @Test
+    void completedAttemptRevealsAnswersButInProgressAttemptDoesNot() throws Exception {
+        long profile = createProfile();
+        long quizId = generateQuiz(profile, JAVA_CORE, "MEDIUM", 3).get("id").asLong();
+        long attemptId = startAttempt(profile, quizId);
+
+        mockMvc.perform(as(profile, get("/api/attempts/" + attemptId)))
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.questions[0].options[0].correct").doesNotExist())
+                .andExpect(jsonPath("$.questions[0].explanation").doesNotExist())
+                .andExpect(jsonPath("$.result").doesNotExist());
+
+        submit(profile, attemptId, answerKey(quizId, false)).andExpect(status().isOk());
+
+        mockMvc.perform(as(profile, get("/api/attempts/" + attemptId)))
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.questions[0].explanation").isNotEmpty())
+                .andExpect(jsonPath("$.adaptation.reason").isNotEmpty());
+        mockMvc.perform(as(profile, get("/api/attempts?status=COMPLETED")))
+                .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
+    void dashboardReflectsCompletedAttempts() throws Exception {
+        long profile = createProfile();
+        completeQuiz(profile, JAVA_CORE, 4, 1);
+
+        mockMvc.perform(as(profile, get("/api/dashboard")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.statistics.completedQuizzes").value(1))
+                .andExpect(jsonPath("$.statistics.averageAccuracy").value(0.25))
+                .andExpect(jsonPath("$.weakAreas[0].topic.slug").value("java-core"))
+                .andExpect(jsonPath("$.recommendation.topic.slug").value("java-core"))
+                .andExpect(jsonPath("$.recentAttempts.length()").value(1));
+    }
+}

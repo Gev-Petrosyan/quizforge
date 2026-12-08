@@ -1,0 +1,94 @@
+package com.quizforge.attempt.service;
+
+import com.quizforge.adaptation.dto.AdaptationDtos.AdaptationChange;
+import com.quizforge.adaptation.service.AdaptationService;
+import com.quizforge.adaptation.service.AdaptationService.CompletedAttempt;
+import com.quizforge.attempt.dto.AttemptDtos.AnswerRequest;
+import com.quizforge.attempt.dto.AttemptDtos.AttemptDetailResponse;
+import com.quizforge.attempt.dto.AttemptDtos.AttemptSummary;
+import com.quizforge.attempt.dto.AttemptDtos.SubmitAttemptRequest;
+import com.quizforge.attempt.dto.AttemptMapper;
+import com.quizforge.attempt.model.AttemptStatus;
+import com.quizforge.attempt.model.QuizAttempt;
+import com.quizforge.attempt.repository.QuizAttemptRepository;
+import com.quizforge.attempt.service.QuizScoringService.ScoringResult;
+import com.quizforge.attempt.service.QuizScoringService.SubmittedAnswer;
+import com.quizforge.quiz.model.Quiz;
+import com.quizforge.quiz.service.QuizService;
+import com.quizforge.shared.error.ConflictException;
+import com.quizforge.shared.error.ResourceNotFoundException;
+import com.quizforge.shared.web.PageResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class AttemptService {
+
+    private final QuizAttemptRepository attemptRepository;
+    private final QuizService quizService;
+    private final QuizScoringService scoringService;
+    private final AdaptationService adaptationService;
+    private final Clock clock;
+
+    public AttemptService(QuizAttemptRepository attemptRepository, QuizService quizService,
+            QuizScoringService scoringService, AdaptationService adaptationService, Clock clock) {
+        this.attemptRepository = attemptRepository;
+        this.quizService = quizService;
+        this.scoringService = scoringService;
+        this.adaptationService = adaptationService;
+        this.clock = clock;
+    }
+
+    /** Starts a new attempt. A quiz can be attempted any number of times; each attempt is scored on its own. */
+    @Transactional
+    public AttemptDetailResponse start(long profileId, long quizId) {
+        Quiz quiz = quizService.loadOwnedQuiz(profileId, quizId);
+        QuizAttempt attempt = attemptRepository.save(QuizAttempt.start(profileId, quiz, clock.instant()));
+        return AttemptMapper.toDetail(attempt, null);
+    }
+
+    /**
+     * Scores the attempt and updates adaptation in one transaction. The attempt row is locked first, so a
+     * duplicate submission (double click, retry, second tab) waits and is then rejected as a conflict.
+     */
+    @Transactional
+    public AttemptDetailResponse submit(long profileId, long attemptId, SubmitAttemptRequest request) {
+        QuizAttempt attempt = attemptRepository.findByIdAndProfileIdForUpdate(attemptId, profileId)
+                .orElseThrow(() -> new ResourceNotFoundException("attempt", attemptId));
+        if (attempt.isCompleted()) {
+            throw new ConflictException("ATTEMPT_ALREADY_SUBMITTED", "This attempt has already been submitted.");
+        }
+        Quiz quiz = attempt.getQuiz();
+        ScoringResult scoring = scoringService.score(quiz, toSubmittedAnswers(request.answers()));
+        Instant now = clock.instant();
+
+        AdaptationChange change = adaptationService.applyCompletedAttempt(new CompletedAttempt(profileId,
+                quiz.getTopic().getId(), attempt.getId(), scoring.correctCount(), scoring.totalQuestions(),
+                scoring.longestCorrectStreak()));
+        attempt.complete(scoring, change.accuracy(), change.attemptScore(), now);
+        return AttemptMapper.toDetail(attempt, change);
+    }
+
+    @Transactional(readOnly = true)
+    public AttemptDetailResponse get(long profileId, long attemptId) {
+        QuizAttempt attempt = attemptRepository.findByIdAndProfileId(attemptId, profileId)
+                .orElseThrow(() -> new ResourceNotFoundException("attempt", attemptId));
+        AdaptationChange change = attempt.isCompleted()
+                ? adaptationService.findChangeForAttempt(profileId, attemptId).orElse(null)
+                : null;
+        return AttemptMapper.toDetail(attempt, change);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AttemptSummary> list(long profileId, AttemptStatus status, Pageable pageable) {
+        return PageResponse.from(attemptRepository.search(profileId, status, pageable), AttemptMapper::toSummary);
+    }
+
+    private static List<SubmittedAnswer> toSubmittedAnswers(List<AnswerRequest> answers) {
+        return answers.stream().map(answer -> new SubmittedAnswer(answer.questionId(), answer.optionId())).toList();
+    }
+}

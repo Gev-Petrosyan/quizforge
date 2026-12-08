@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: quizforge
+  datasource:
+    url: ${QUIZFORGE_DB_URL:jdbc:postgresql://localhost:5434/quizforge}
+    username: ${QUIZFORGE_DB_USER:quizforge}
+    password: ${QUIZFORGE_DB_PASSWORD:quizforge}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+        # Loads lazy collections (questions, options) in batches instead of one query per parent.
+        default_batch_fetch_size: 32
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+quizforge:
+  auth:
+    # How long a sign-in stays valid. Each sign-in creates a new session; sign-out revokes it early.
+    session-ttl: ${QUIZFORGE_SESSION_TTL:7d}
+  generation:
+    # demo (no API key, curated question bank) or anthropic (Claude via the official SDK)
+    provider: ${QUIZFORGE_GENERATION_PROVIDER:demo}
+    # Total tries when a provider returns content that fails validation (1 = no retry).
+    max-attempts: 2
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY:}
+      model: ${QUIZFORGE_ANTHROPIC_MODEL:claude-opus-5-5}
+      timeout: ${QUIZFORGE_ANTHROPIC_TIMEOUT:90s}
+      # SDK-level retries for 408/409/429/5xx and connection errors, with exponential backoff.
+      max-retries: 2
+      max-tokens: 16000
+
+logging:
+  level:
+    com.quizforge: INFO
