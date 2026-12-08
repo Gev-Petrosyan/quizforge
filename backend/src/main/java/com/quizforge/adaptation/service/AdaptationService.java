@@ -151,13 +151,14 @@ public class AdaptationService {
     static String explain(AttemptEvaluation evaluation, BigDecimal previousMastery, BigDecimal newMastery,
             AdaptationParameters p, DifficultySelection selection) {
         return ("%d of %d correct (accuracy %s) with a longest streak of %d (streak score %s) gives performance "
-                + "%s = %s × %s + %s × %s. A %s quiz counts %s of it, so the attempt score is %s. "
+                + "%s = %s × %s + %s × %s. %s %s quiz counts %s of it, so the attempt score is %s. "
                 + "Mastery %s → %s = %s × %s + %s × %s. %s").formatted(
                 evaluation.correctAnswers(), evaluation.totalQuestions(), format(evaluation.accuracy()),
                 evaluation.longestCorrectStreak(), format(evaluation.streakScore()),
                 format(evaluation.performanceScore()), format(p.accuracyWeight()), format(evaluation.accuracy()),
                 format(p.streakWeight()), format(evaluation.streakScore()),
-                evaluation.quizDifficulty(), format(evaluation.difficultyCredit()), format(evaluation.attemptScore()),
+                evaluation.quizDifficulty() == Difficulty.EASY ? "An" : "A", evaluation.quizDifficulty(),
+                format(evaluation.difficultyCredit()), format(evaluation.attemptScore()),
                 format(previousMastery), format(newMastery), format(p.previousMasteryWeight()),
                 format(previousMastery), format(p.latestAttemptWeight()), format(evaluation.attemptScore()),
                 selection.explanation());

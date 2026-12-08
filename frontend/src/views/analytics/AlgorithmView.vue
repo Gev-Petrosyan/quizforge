@@ -102,18 +102,19 @@ async function reset() {
   }
 }
 
-/** What a single quiz would do to a topic at 0.50 mastery, with the saved and the edited parameters. */
+/** What a single MEDIUM quiz would do to a topic at 0.50 mastery, with the saved and the edited parameters. */
 const SCENARIOS = [
   { label: '5/5 correct', accuracy: 1, streak: 1 },
   { label: '3/5, streak of 2', accuracy: 0.6, streak: 0.4 },
   { label: '0/5 correct', accuracy: 0, streak: 0 },
 ]
 const PREVIEW_START = 0.5
+const PREVIEW_DIFFICULTY = 'MEDIUM'
 const preview = computed(() =>
   SCENARIOS.map((scenario) => ({
     ...scenario,
-    saved: overview.data.value ? previewMastery(overview.data.value.parameters, PREVIEW_START, scenario.accuracy, scenario.streak) : null,
-    edited: violations.value.length ? null : previewMastery(form, PREVIEW_START, scenario.accuracy, scenario.streak),
+    saved: overview.data.value ? previewMastery(overview.data.value.parameters, PREVIEW_START, scenario.accuracy, scenario.streak, PREVIEW_DIFFICULTY) : null,
+    edited: violations.value.length ? null : previewMastery(form, PREVIEW_START, scenario.accuracy, scenario.streak, PREVIEW_DIFFICULTY),
   })),
 )
 </script>
@@ -252,7 +253,7 @@ const preview = computed(() =>
     </form>
 
     <aside class="space-y-6 lg:sticky lg:top-10">
-      <AppCard title="What one quiz would do" description="Starting from 0.50 mastery">
+      <AppCard title="What one quiz would do" description="A MEDIUM quiz, starting from 0.50 mastery">
         <table class="w-full text-sm">
           <thead class="text-xs text-ink-subtle">
             <tr>

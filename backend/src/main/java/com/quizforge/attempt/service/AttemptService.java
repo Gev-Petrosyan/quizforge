@@ -53,10 +53,7 @@ public class AttemptService {
     @Transactional
     public AttemptDetailResponse start(long profileId, long quizId) {
         Quiz quiz = quizService.lockOwnedQuiz(profileId, quizId);
-        if (attemptRepository.existsByQuiz_IdAndStatus(quizId, AttemptStatus.COMPLETED)) {
-            throw new ConflictException("QUIZ_ALREADY_COMPLETED",
-                    "This quiz has already been completed. Generate a new quiz to practise again.");
-        }
+        rejectIfQuizCompleted(quizId);
         QuizAttempt attempt = attemptRepository
                 .findFirstByQuiz_IdAndStatusOrderByIdAsc(quizId, AttemptStatus.IN_PROGRESS)
                 .orElseGet(() -> attemptRepository.save(QuizAttempt.start(profileId, quiz, clock.instant())));
@@ -66,6 +63,11 @@ public class AttemptService {
     /**
      * Scores the attempt and updates adaptation in one transaction. The attempt row is locked first, so a
      * duplicate submission (double click, retry, second tab) waits and is then rejected as a conflict.
+     *
+     * <p>The quiz row is locked next and checked for a completed attempt. New data has one attempt per quiz, but
+     * databases from before that rule can hold a second in-progress attempt for a quiz whose answer key was
+     * already revealed; without the check it would be scored again and inflate mastery. Lock order is attempt,
+     * then quiz; {@link #start} takes only the quiz lock, so the two cannot deadlock.
      */
     @Transactional
     public AttemptDetailResponse submit(long profileId, long attemptId, SubmitAttemptRequest request) {
@@ -74,7 +76,8 @@ public class AttemptService {
         if (attempt.isCompleted()) {
             throw new ConflictException("ATTEMPT_ALREADY_SUBMITTED", "This attempt has already been submitted.");
         }
-        Quiz quiz = attempt.getQuiz();
+        Quiz quiz = quizService.lockOwnedQuiz(profileId, attempt.getQuiz().getId());
+        rejectIfQuizCompleted(quiz.getId());
         ScoringResult scoring = scoringService.score(quiz, toSubmittedAnswers(request.answers()));
         Instant now = clock.instant();
 
@@ -98,6 +101,14 @@ public class AttemptService {
     @Transactional(readOnly = true)
     public PageResponse<AttemptSummary> list(long profileId, AttemptStatus status, Pageable pageable) {
         return PageResponse.from(attemptRepository.search(profileId, status, pageable), AttemptMapper::toSummary);
+    }
+
+    /** Callers hold the quiz row lock, so no other attempt of this quiz can complete concurrently. */
+    private void rejectIfQuizCompleted(long quizId) {
+        if (attemptRepository.existsByQuiz_IdAndStatus(quizId, AttemptStatus.COMPLETED)) {
+            throw new ConflictException("QUIZ_ALREADY_COMPLETED",
+                    "This quiz has already been completed. Generate a new quiz to practise again.");
+        }
     }
 
     private static List<SubmittedAnswer> toSubmittedAnswers(List<AnswerRequest> answers) {

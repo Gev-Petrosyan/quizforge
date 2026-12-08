@@ -1,6 +1,8 @@
 package com.quizforge.adaptation.service;
 
+import com.quizforge.adaptation.engine.AdaptationAlgorithm;
 import com.quizforge.adaptation.model.AdaptationParameters;
+import com.quizforge.shared.domain.Difficulty;
 import com.quizforge.shared.error.BusinessRuleViolationException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -9,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Business rules for a parameter set. The limits keep the algorithm meaningful: both mastery components
- * must contribute, accuracy must dominate the attempt score, and the MEDIUM band must stay reachable.
+ * must contribute, accuracy must dominate the attempt score, and every band must stay reachable.
  */
 @Component
 public class AdaptationParametersValidator {
@@ -54,8 +56,25 @@ public class AdaptationParametersValidator {
         if (p.hysteresisMargin().multiply(BigDecimal.TWO).compareTo(mediumBandWidth) >= 0) {
             violations.add("The hysteresis margin must be less than half the width of the MEDIUM band.");
         }
+        requireReachable(violations, "EASY", p.easyUpperThreshold(), p.hysteresisMargin(), Difficulty.EASY);
+        requireReachable(violations, "HARD", p.hardLowerThreshold(), p.hysteresisMargin(), Difficulty.MEDIUM);
         requireBetween(violations, "Initial mastery", p.initialMastery(), MIN_INITIAL_MASTERY, MAX_INITIAL_MASTERY);
         return violations;
+    }
+
+    /**
+     * Mastery from quizzes at one level converges to that level's difficulty credit and never passes it. A learner
+     * follows the recommended difficulty, so leaving a level must need less mastery than its own quizzes can show:
+     * otherwise, for example, an EASY threshold of 0.74 with a 0.10 margin needs 0.84, EASY quizzes stop at 0.65,
+     * and the learner stays on EASY forever however well they answer.
+     */
+    private static void requireReachable(List<String> violations, String threshold, BigDecimal value,
+            BigDecimal margin, Difficulty levelBelow) {
+        BigDecimal ceiling = AdaptationAlgorithm.difficultyCredit(levelBelow);
+        if (value.add(margin).compareTo(ceiling) >= 0) {
+            violations.add(("The %s threshold plus the hysteresis margin must be below %s, the highest mastery "
+                    + "%s quizzes can reach.").formatted(threshold, ceiling.toPlainString(), levelBelow));
+        }
     }
 
     private static void requireBetween(List<String> violations, String label, BigDecimal value, BigDecimal min,

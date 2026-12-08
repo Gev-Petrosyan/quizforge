@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 
 class QuizCompletionFlowIT extends IntegrationTest {
@@ -30,6 +31,8 @@ class QuizCompletionFlowIT extends IntegrationTest {
     private TopicMasteryRepository masteryRepository;
     @Autowired
     private AdaptationEventRepository eventRepository;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void demoProviderGeneratesAndPersistsAQuizWithoutRevealingAnswers() throws Exception {
@@ -112,6 +115,24 @@ class QuizCompletionFlowIT extends IntegrationTest {
         submit(profile, attemptId, answerKey(quizId, false)).andExpect(status().isOk());
         // The results revealed the answer key; scoring a retake would inflate mastery.
         mockMvc.perform(as(profile, post("/api/attempts")).content("{\"quizId\": " + quizId + "}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("QUIZ_ALREADY_COMPLETED"));
+        assertThat(eventRepository.countByProfileId(profile)).isEqualTo(1);
+    }
+
+    @Test
+    void aLeftoverSecondAttemptFromBeforeTheRuleCannotScoreACompletedQuizAgain() throws Exception {
+        long profile = createProfile();
+        long quizId = generateQuiz(profile, JAVA_CORE, "EASY", 3).get("id").asLong();
+        long attemptId = startAttempt(profile, quizId);
+        // Databases from before the one-attempt rule can hold a second in-progress attempt for the same quiz.
+        Long leftoverId = jdbcTemplate.queryForObject("""
+                insert into quiz_attempts (profile_id, quiz_id, status, started_at, total_questions, version)
+                values (?, ?, 'IN_PROGRESS', now(), 3, 0) returning id""", Long.class, profile, quizId);
+
+        submit(profile, attemptId, answerKey(quizId, false)).andExpect(status().isOk());
+        // The results revealed the answer key, so the leftover attempt must not be scored.
+        submit(profile, leftoverId, answerKey(quizId, true))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("QUIZ_ALREADY_COMPLETED"));
         assertThat(eventRepository.countByProfileId(profile)).isEqualTo(1);

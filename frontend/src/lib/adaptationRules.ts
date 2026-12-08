@@ -1,4 +1,4 @@
-import type { Parameters } from '@/api/types'
+import type { Difficulty, Parameters } from '@/api/types'
 
 /**
  * Client-side mirror of the backend's AdaptationParametersValidator, for instant feedback while editing.
@@ -14,6 +14,12 @@ export const LIMITS = {
   initialMastery: { min: 0.1, max: 0.9 },
 } as const
 
+/**
+ * Mirror of AdaptationAlgorithm.difficultyCredit: the share of a quiz's performance that counts as mastery.
+ * It is also the highest mastery quizzes of that level can reach.
+ */
+export const DIFFICULTY_CREDIT: Record<Difficulty, number> = { EASY: 0.65, MEDIUM: 0.9, HARD: 1 }
+
 const BASIS = 10_000
 const bp = (value: number) => Math.round(value * BASIS)
 
@@ -26,6 +32,16 @@ function between(label: string, value: number, min: number, max: number, out: st
 /** Same text as BigDecimal.toPlainString() of the backend limits: 1, 0, 0.50, 0.05. */
 function trim(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2)
+}
+
+/** Leaving a level must need less mastery than that level's own quizzes can reach (see the backend validator). */
+function reachable(threshold: string, value: number, margin: number, levelBelow: Difficulty, out: string[]) {
+  const ceiling = DIFFICULTY_CREDIT[levelBelow]
+  if (bp(value) + bp(margin) >= bp(ceiling)) {
+    out.push(
+      `The ${threshold} threshold plus the hysteresis margin must be below ${trim(ceiling)}, the highest mastery ${levelBelow} quizzes can reach.`,
+    )
+  }
 }
 
 export function findViolations(p: Parameters): string[] {
@@ -55,6 +71,8 @@ export function findViolations(p: Parameters): string[] {
   if (bp(p.hysteresisMargin) * 2 >= bandWidth) {
     out.push('The hysteresis margin must be less than half the width of the MEDIUM band.')
   }
+  reachable('EASY', p.easyUpperThreshold, p.hysteresisMargin, 'EASY', out)
+  reachable('HARD', p.hardLowerThreshold, p.hysteresisMargin, 'MEDIUM', out)
   between('Initial mastery', p.initialMastery, LIMITS.initialMastery.min, LIMITS.initialMastery.max, out)
   return out
 }
@@ -70,10 +88,18 @@ export function sameParameters(a: Parameters, b: Parameters): boolean {
 
 /**
  * Same formulas as the backend AdaptationAlgorithm, used only to preview what a parameter change means.
- * attemptScore = accuracyWeight * accuracy + streakWeight * streakScore
+ * performance  = accuracyWeight * accuracy + streakWeight * streakScore
+ * attemptScore = performance * difficultyCredit(quizDifficulty)
  * mastery      = previousMasteryWeight * previous + latestAttemptWeight * attemptScore
  */
-export function previewMastery(p: Parameters, previous: number, accuracy: number, streakScore: number): number {
-  const attemptScore = p.accuracyWeight * accuracy + p.streakWeight * streakScore
+export function previewMastery(
+  p: Parameters,
+  previous: number,
+  accuracy: number,
+  streakScore: number,
+  quizDifficulty: Difficulty,
+): number {
+  const performance = Math.min(1, Math.max(0, p.accuracyWeight * accuracy + p.streakWeight * streakScore))
+  const attemptScore = performance * DIFFICULTY_CREDIT[quizDifficulty]
   return Math.min(1, Math.max(0, p.previousMasteryWeight * previous + p.latestAttemptWeight * attemptScore))
 }

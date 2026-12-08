@@ -39,6 +39,10 @@ describe('findViolations', () => {
       'Accuracy weight must be between 0.50 and 1.',
       'The HARD threshold must be at least 0.10 above the EASY threshold.',
       'The hysteresis margin must be less than half the width of the MEDIUM band.',
+      'The EASY threshold plus the hysteresis margin must be below 0.65, the highest mastery EASY quizzes can reach.',
+    ])
+    expect(findViolations({ ...DEFAULTS, hardLowerThreshold: 0.88, hysteresisMargin: 0.02 })).toEqual([
+      'The HARD threshold plus the hysteresis margin must be below 0.90, the highest mastery MEDIUM quizzes can reach.',
     ])
   })
 
@@ -55,9 +59,12 @@ describe('helpers', () => {
   })
 
   it('previews the same numbers as the backend algorithm', () => {
-    expect(previewMastery(DEFAULTS, 0.5, 1, 1)).toBeCloseTo(0.625)
-    expect(previewMastery(DEFAULTS, 0.5, 0.8, 0.6)).toBeCloseTo(0.565)
-    expect(previewMastery(DEFAULTS, 0.5, 0, 0)).toBeCloseTo(0.375)
+    expect(previewMastery(DEFAULTS, 0.5, 1, 1, 'MEDIUM')).toBeCloseTo(0.6)
+    // The documented example: 4/5, streak 3 on a MEDIUM quiz gives 0.546
+    expect(previewMastery(DEFAULTS, 0.5, 0.8, 0.6, 'MEDIUM')).toBeCloseTo(0.546)
+    expect(previewMastery(DEFAULTS, 0.5, 0, 0, 'MEDIUM')).toBeCloseTo(0.375)
+    expect(previewMastery(DEFAULTS, 0.5, 1, 1, 'EASY')).toBeCloseTo(0.5375)
+    expect(previewMastery(DEFAULTS, 0.5, 1, 1, 'HARD')).toBeCloseTo(0.625)
   })
 
   it('compares parameters at stored precision', () => {
