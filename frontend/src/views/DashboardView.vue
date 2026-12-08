@@ -35,7 +35,12 @@ const { profile } = useProfile()
 const { data, error, loading, reload } = useResource(() => api.dashboard())
 
 const stats = computed(() => data.value?.statistics)
-const title = computed(() => (profile.value ? `Welcome back, ${profile.value.displayName}` : 'Dashboard'))
+const title = computed(() => {
+  if (!profile.value) return 'Dashboard'
+  // Someone who has not finished a quiz yet (for example right after registering) is not coming "back".
+  const greeting = stats.value?.completedQuizzes ? 'Welcome back' : 'Welcome'
+  return `${greeting}, ${profile.value.displayName}`
+})
 
 function practiceLink(topicId: number, difficulty?: Difficulty) {
   return { name: 'factory', query: { topicId: String(topicId), ...(difficulty ? { difficulty } : {}) } }
@@ -137,7 +142,12 @@ function attemptLink(attempt: AttemptSummary) {
               </RouterLink>
               <span class="font-mono text-[13px] text-ink-muted tabular-nums">{{ mastery(item.mastery) }}</span>
             </div>
-            <MasteryMeter :value="item.mastery" :label="`${item.topic.name} mastery`" />
+            <MasteryMeter
+              :value="item.mastery"
+              :easy-threshold="data.bandThresholds.easyUpperThreshold"
+              :hard-threshold="data.bandThresholds.hardLowerThreshold"
+              :label="`${item.topic.name} mastery`"
+            />
           </li>
         </ul>
         <EmptyState
@@ -156,7 +166,11 @@ function attemptLink(attempt: AttemptSummary) {
             Details <ArrowRight class="size-3.5" aria-hidden="true" />
           </AppButton>
         </template>
-        <MasteryBars :topics="data.topicMastery" />
+        <MasteryBars
+          :topics="data.topicMastery"
+          :easy-threshold="data.bandThresholds.easyUpperThreshold"
+          :hard-threshold="data.bandThresholds.hardLowerThreshold"
+        />
       </AppCard>
 
       <AppCard title="Popular topics" description="Most practised on this instance">

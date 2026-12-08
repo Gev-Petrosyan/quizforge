@@ -142,6 +142,20 @@ class AdaptationPersistenceIT extends IntegrationTest {
     }
 
     @Test
+    void theDashboardReportsTheBandThresholdsInForce() throws Exception {
+        long profile = createProfile();
+        mockMvc.perform(as(profile, put("/api/adaptation/settings")).content("""
+                {"previousMasteryWeight": 0.75, "latestAttemptWeight": 0.25, "accuracyWeight": 0.80,
+                 "streakWeight": 0.20, "easyUpperThreshold": 0.30, "hardLowerThreshold": 0.85,
+                 "hysteresisMargin": 0.03, "initialMastery": 0.50}""")).andExpect(status().isOk());
+
+        // The mastery bars draw these ticks; they must not fall back to the defaults 0.40 / 0.75.
+        mockMvc.perform(as(profile, get("/api/dashboard")))
+                .andExpect(jsonPath("$.bandThresholds.easyUpperThreshold").value(0.3))
+                .andExpect(jsonPath("$.bandThresholds.hardLowerThreshold").value(0.85));
+    }
+
+    @Test
     void restoreDefaultsResetsParametersButKeepsMastery() throws Exception {
         long profile = createProfile();
         mockMvc.perform(as(profile, put("/api/adaptation/settings")).content(RESPONSIVE_WEIGHTS));

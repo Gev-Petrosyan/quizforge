@@ -124,7 +124,8 @@ async function toggleTimer() {
 function onKeydown(event: KeyboardEvent) {
   if (!question.value || submitting.value || confirmOpen.value) return
   if (event.altKey || event.ctrlKey || event.metaKey) return
-  const target = event.target as HTMLElement | null
+  // Not a cast: an event dispatched on document or window has a target without closest() / matches().
+  const target = event.target instanceof Element ? event.target : null
   if (target?.closest('input[type="text"], textarea')) return
   const optionIndex = ['1', '2', '3', '4'].indexOf(event.key)
   const keyIndex = OPTION_KEYS.indexOf(event.key.toUpperCase())

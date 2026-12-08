@@ -261,6 +261,8 @@ export interface Dashboard {
   weakAreas: TopicMastery[]
   /** Practised topics below this mastery are weak areas: the learner's current initial mastery. */
   weakAreaThreshold: number
+  /** The learner's current difficulty bands, for threshold ticks on mastery bars. */
+  bandThresholds: { easyUpperThreshold: number; hardLowerThreshold: number }
   recommendation: Recommendation | null
   popularTopics: { topic: Topic; completedAttempts: number }[]
 }

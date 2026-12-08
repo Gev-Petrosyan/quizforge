@@ -3,10 +3,8 @@ import type { TopicMastery } from '@/api/types'
 import DifficultyBadge from '@/components/ui/DifficultyBadge.vue'
 import { DIFFICULTY_LABEL, mastery, pluralize, relativeTime } from '@/lib/format'
 
-withDefaults(defineProps<{ topics: TopicMastery[]; easyThreshold?: number; hardThreshold?: number }>(), {
-  easyThreshold: 0.4,
-  hardThreshold: 0.75,
-})
+// Thresholds are required on purpose: they are tunable per learner, so a default would draw the wrong bands.
+defineProps<{ topics: TopicMastery[]; easyThreshold: number; hardThreshold: number }>()
 </script>
 
 <template>

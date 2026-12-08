@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { api } from '@/api'
 import { toApiError, type ApiError } from '@/api/client'
-import type { Difficulty, Quiz, Topic, TopicMastery } from '@/api/types'
+import type { Difficulty, Parameters, Quiz, Topic, TopicMastery } from '@/api/types'
 import AppBadge from '@/components/ui/AppBadge.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 import DifficultyBadge from '@/components/ui/DifficultyBadge.vue'
@@ -27,20 +27,24 @@ const { load: loadProfile } = useProfile()
 interface FactoryData {
   topics: Topic[]
   masteries: Map<number, TopicMastery>
+  /** The learner's current parameters: band thresholds for the mastery meters. */
+  parameters: Parameters
   provider: Awaited<ReturnType<typeof api.generatorInfo>>
   preferredCount: number
 }
 
 const setup = useResource<FactoryData>(async () => {
-  const [topics, masteries, provider, profile] = await Promise.all([
+  const [topics, masteries, overview, provider, profile] = await Promise.all([
     api.topics(),
     api.topicMastery(),
+    api.adaptationOverview(),
     api.generatorInfo(),
     loadProfile(),
   ])
   return {
     topics,
     masteries: new Map(masteries.map((item) => [item.topic.id, item])),
+    parameters: overview.parameters,
     provider,
     preferredCount: profile.preferredQuestionCount,
   }
@@ -208,8 +212,10 @@ onBeforeUnmount(() => clearInterval(elapsedTimer))
             <span class="mt-auto flex items-center gap-3 pt-4">
               <MasteryMeter
                 class="flex-1"
-                :value="setup.data.value.masteries.get(topic.id)?.mastery ?? 0.5"
+                :value="setup.data.value.masteries.get(topic.id)?.mastery ?? setup.data.value.parameters.initialMastery"
                 :muted="!setup.data.value.masteries.get(topic.id)?.practiced"
+                :easy-threshold="setup.data.value.parameters.easyUpperThreshold"
+                :hard-threshold="setup.data.value.parameters.hardLowerThreshold"
                 :label="`${topic.name} mastery`"
               />
               <span class="font-mono text-xs text-ink-muted tabular-nums">

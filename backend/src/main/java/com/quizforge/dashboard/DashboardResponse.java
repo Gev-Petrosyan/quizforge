@@ -10,10 +10,15 @@ import java.util.List;
 /**
  * @param weakAreaThreshold practiced topics below this mastery are listed in {@code weakAreas}; it is the
  *                          learner's current initial mastery
+ * @param bandThresholds    the learner's current difficulty bands, so mastery bars mark the thresholds in force
  */
 public record DashboardResponse(Statistics statistics, List<AttemptSummary> recentAttempts,
         List<TopicMasteryView> topicMastery, List<TopicMasteryView> weakAreas, BigDecimal weakAreaThreshold,
-        Recommendation recommendation, List<PopularTopic> popularTopics) {
+        BandThresholds bandThresholds, Recommendation recommendation, List<PopularTopic> popularTopics) {
+
+    /** Mastery below {@code easyUpperThreshold} is the EASY band, above {@code hardLowerThreshold} the HARD band. */
+    public record BandThresholds(BigDecimal easyUpperThreshold, BigDecimal hardLowerThreshold) {
+    }
 
     /**
      * @param averageAccuracy correct answers / questions over all completed quizzes (weighted by quiz length);

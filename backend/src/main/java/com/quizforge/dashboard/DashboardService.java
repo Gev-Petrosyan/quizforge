@@ -12,6 +12,7 @@ import com.quizforge.attempt.repository.AttemptStatistics;
 import com.quizforge.attempt.repository.QuizAttemptRepository;
 import com.quizforge.attempt.repository.TopicAttemptCount;
 import com.quizforge.attempt.service.AttemptService;
+import com.quizforge.dashboard.DashboardResponse.BandThresholds;
 import com.quizforge.dashboard.DashboardResponse.PopularTopic;
 import com.quizforge.dashboard.DashboardResponse.Statistics;
 import com.quizforge.topic.service.TopicService;
@@ -63,6 +64,7 @@ public class DashboardService {
                 .toList();
         return new DashboardResponse(statistics(profileId, masteries, practiced), recent, masteries, weakAreas,
                 NextQuizRecommender.weakAreaThreshold(parameters),
+                new BandThresholds(parameters.easyUpperThreshold(), parameters.hardLowerThreshold()),
                 recommender.recommend(masteries, parameters).orElse(null), popularTopics());
     }
 

@@ -119,8 +119,8 @@ const masteryReferences = computed(() =>
     <AppCard title="Mastery by topic" description="0 to 1 scale. Ticks mark the EASY and HARD band thresholds.">
       <MasteryBars
         :topics="overview.data.value.topics"
-        :easy-threshold="thresholds?.easyUpperThreshold"
-        :hard-threshold="thresholds?.hardLowerThreshold"
+        :easy-threshold="overview.data.value.settings.parameters.easyUpperThreshold"
+        :hard-threshold="overview.data.value.settings.parameters.hardLowerThreshold"
       />
     </AppCard>
 

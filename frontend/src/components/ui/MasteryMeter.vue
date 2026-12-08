@@ -3,9 +3,10 @@ import { computed } from 'vue'
 
 import { mastery as formatMastery } from '@/lib/format'
 
+// Thresholds are required on purpose: they are tunable per learner, so a default would draw the wrong bands.
 const props = withDefaults(
-  defineProps<{ value: number; easyThreshold?: number; hardThreshold?: number; muted?: boolean; label: string }>(),
-  { easyThreshold: 0.4, hardThreshold: 0.75, muted: false },
+  defineProps<{ value: number; easyThreshold: number; hardThreshold: number; muted?: boolean; label: string }>(),
+  { muted: false },
 )
 
 const width = computed(() => `${Math.max(0, Math.min(1, props.value)) * 100}%`)
